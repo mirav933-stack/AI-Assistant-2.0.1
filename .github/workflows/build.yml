@@ -13,4 +13,5 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - run: node --check api/live-token.js && node --check src/liveVoice.js && node --check public/audio-processors/live-capture.worklet.js
       - run: npm run build
