@@ -25,14 +25,44 @@ function App(){
  const[voiceChat,setVoiceChat]=useState(false),[speaking,setSpeaking]=useState(false);
  const[input,setInput]=useState(''),[busy,setBusy]=useState(false),[listening,setListening]=useState(false),[voice,setVoice]=useState(savedSettings.voice!==false),[status,setStatus]=useState('Готов к быстрому облачному ответу'),[attachment,setAttachment]=useState(null);
  const[voices,setVoices]=useState([]),[voiceName,setVoiceName]=useState(typeof savedSettings.voiceName==='string'?savedSettings.voiceName:'');
- const end=useRef(null),recognition=useRef(null),memoryFile=useRef(null),attachmentFile=useRef(null),ttsModule=useRef(null),ttsSessionRef=useRef(null),audioContextRef=useRef(null),audioSourceRef=useRef(null),requestController=useRef(null),voiceChatRef=useRef(false),voiceRequestRef=useRef(false),voiceRestartTimer=useRef(null),voiceSessionRef=useRef(0),lastVoiceTranscriptRef=useRef(''),speechEpochRef=useRef(0);
+ const end=useRef(null),recognition=useRef(null),memoryFile=useRef(null),attachmentFile=useRef(null),ttsModule=useRef(null),ttsSessionRef=useRef(null),audioContextRef=useRef(null),audioSourceRef=useRef(null),requestController=useRef(null),voiceChatRef=useRef(false),voiceRequestRef=useRef(false),voiceRestartTimer=useRef(null),voiceSessionRef=useRef(0),lastVoiceTranscriptRef=useRef(''),speechEpochRef=useRef(0),speechResolveRef=useRef(null),bargeStreamRef=useRef(null),bargeSourceRef=useRef(null),bargeAnalyserRef=useRef(null),bargeFrameRef=useRef(null);
  useEffect(()=>{end.current?.scrollIntoView({behavior:'smooth'});},[messages,busy]);
  useEffect(()=>{try{localStorage.setItem('ai-assistant-history',JSON.stringify(messages.slice(-80)))}catch{}},[messages]);
  useEffect(()=>{try{localStorage.setItem(MEMORY_KEY,JSON.stringify(memory))}catch{setStatus('Не удалось сохранить память: возможно, хранилище браузера заполнено.')}},[memory]);
  useEffect(()=>{try{localStorage.setItem(SETTINGS_KEY,JSON.stringify({voice,voiceName,neuralVoice}))}catch{}},[voice,voiceName,neuralVoice]);
  useEffect(()=>{if(!('speechSynthesis'in window))return;let initialized=false;const load=()=>{const all=window.speechSynthesis.getVoices().filter(v=>v.lang?.toLowerCase().startsWith('ru'));setVoices(all);if(!initialized&&all.length){initialized=true;const preferred=all.find(v=>/male|муж|dmitri|dmitry|dmitriy|pavel|yuri|yuriy|ivan|boris|mikhail|sergey|alexander|александр|дмитри|иван|павел|сергей|михаил/i.test(v.name));const saved=all.find(v=>v.name===voiceName);setVoiceName(saved?.name||preferred?.name||all[0].name);if(!saved&&!preferred)setStatus('На устройстве не найден явно мужской русский голос. Можно выбрать доступный голос или установить мужской голос в настройках Android.')}};load();window.speechSynthesis.onvoiceschanged=load;return()=>{window.speechSynthesis.onvoiceschanged=null}},[]);
  function clearChat(){setMessages([WELCOME]);stopSpeech();setStatus('История диалога очищена. Память сохранена.');}
- function stopSpeech(){speechEpochRef.current++;setSpeaking(false);window.speechSynthesis?.cancel();if(audioSourceRef.current){try{audioSourceRef.current.stop()}catch{}audioSourceRef.current=null}}
+ function stopBargeInMonitor(){
+  if(bargeFrameRef.current!==null){cancelAnimationFrame(bargeFrameRef.current);bargeFrameRef.current=null}
+  if(bargeSourceRef.current){try{bargeSourceRef.current.disconnect()}catch{}bargeSourceRef.current=null}
+  if(bargeStreamRef.current){bargeStreamRef.current.getTracks().forEach(track=>track.stop());bargeStreamRef.current=null}
+  bargeAnalyserRef.current=null;
+ }
+ async function startBargeInMonitor(epoch){
+  stopBargeInMonitor();
+  if(!voiceChatRef.current||!navigator.mediaDevices?.getUserMedia||epoch!==speechEpochRef.current)return;
+  try{
+   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+   if(epoch!==speechEpochRef.current||!voiceChatRef.current){stream.getTracks().forEach(track=>track.stop());return}
+   const ctx=audioContextRef.current||new (window.AudioContext||window.webkitAudioContext)();
+   audioContextRef.current=ctx;
+   const source=ctx.createMediaStreamSource(stream),analyser=ctx.createAnalyser();
+   analyser.fftSize=1024;source.connect(analyser);
+   bargeStreamRef.current=stream;bargeSourceRef.current=source;bargeAnalyserRef.current=analyser;
+   const samples=new Float32Array(analyser.fftSize);let loudSince=0;
+   const inspect=()=>{
+    if(epoch!==speechEpochRef.current||!voiceChatRef.current){stopBargeInMonitor();return}
+    analyser.getFloatTimeDomainData(samples);let sum=0;
+    for(let i=0;i<samples.length;i++)sum+=samples[i]*samples[i];
+    const rms=Math.sqrt(sum/samples.length),now=performance.now();
+    if(rms>.065){if(!loudSince)loudSince=now;if(now-loudSince>320){stopBargeInMonitor();interruptVoice();return}}
+    else loudSince=0;
+    bargeFrameRef.current=requestAnimationFrame(inspect);
+   };
+   bargeFrameRef.current=requestAnimationFrame(inspect);
+  }catch(e){console.warn('Barge-in microphone monitor unavailable:',e);setStatus('Не удалось включить контроль перебивания. Можно нажать кнопку «Перебить ответ».')}
+ }
+ function stopSpeech(){speechEpochRef.current++;stopBargeInMonitor();setSpeaking(false);window.speechSynthesis?.cancel();if(audioSourceRef.current){try{audioSourceRef.current.stop()}catch{}audioSourceRef.current=null}const resolve=speechResolveRef.current;speechResolveRef.current=null;if(resolve)resolve()}
  function exportChat(){const text=messages.map(m=>(m.role==='user'?'Ты':'AI Assistant')+':\n'+m.content).join('\n\n');const blob=new Blob([text],{type:'text/plain;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='ai-assistant-chat.txt';a.click();URL.revokeObjectURL(url);setStatus('История диалога экспортирована в TXT.')}
  async function copyMessage(text){try{await navigator.clipboard.writeText(text);setStatus('Ответ скопирован.')}catch{setStatus('Не удалось скопировать. Выдели текст вручную.')}}
  function retryLast(){const last=[...messages].reverse().find(m=>m.role==='user');if(last)send(last.content)}
@@ -49,7 +79,8 @@ function App(){
   const active=()=>epoch===speechEpochRef.current&&shouldContinue();
   return new Promise(async resolve=>{
    let finished=false;
-   const done=()=>{if(!finished){finished=true;setSpeaking(false);resolve()}};
+   const done=()=>{if(!finished){finished=true;stopBargeInMonitor();setSpeaking(false);if(speechResolveRef.current===done)speechResolveRef.current=null;resolve()}};
+   speechResolveRef.current=done;
    try{
     window.speechSynthesis?.cancel();unlockAudio();
     const ctx=audioContextRef.current;if(!ctx)throw new Error('Браузер не поддерживает AudioContext');
@@ -66,6 +97,7 @@ function App(){
     for(const part of parts){const next=(chunk+' '+part).trim();if(next.length>220&&chunk){chunks.push(chunk);chunk=part.trim()}else chunk=next}
     if(chunk)chunks.push(chunk);
     setSpeaking(true);
+    if(voiceChatRef.current)startBargeInMonitor(epoch);
     for(let i=0;i<chunks.length;i++){
      if(!active()){done();return}
      const wav=await ttsSessionRef.current.session.predict(chunks[i].slice(0,500));
@@ -88,7 +120,7 @@ function App(){
     try{
      window.speechSynthesis?.cancel();const u=new SpeechSynthesisUtterance(String(text));u.lang='ru-RU';u.rate=.94;u.pitch=.82;
      const selected=voices.find(v=>v.name===voiceName)||voices[0];if(selected)u.voice=selected;
-     setSpeaking(true);u.onend=done;u.onerror=done;window.speechSynthesis.speak(u);
+     setSpeaking(true);if(voiceChatRef.current)startBargeInMonitor(epoch);u.onend=done;u.onerror=done;window.speechSynthesis.speak(u);
     }catch{done()}
    }
   });
@@ -217,7 +249,7 @@ function App(){
   }
   unlockAudio();voiceSessionRef.current++;lastVoiceTranscriptRef.current='';voiceChatRef.current=true;setVoiceChat(true);setStatus('Включаю голосовой разговор…');startListening();
  }
- useEffect(()=>()=>{voiceChatRef.current=false;voiceSessionRef.current++;clearTimeout(voiceRestartTimer.current);try{recognition.current?.stop()}catch{}window.speechSynthesis?.cancel();if(audioSourceRef.current){try{audioSourceRef.current.stop()}catch{}}},[]);
+ useEffect(()=>()=>{voiceChatRef.current=false;voiceSessionRef.current++;clearTimeout(voiceRestartTimer.current);try{recognition.current?.stop()}catch{}window.speechSynthesis?.cancel();stopBargeInMonitor();if(audioSourceRef.current){try{audioSourceRef.current.stop()}catch{}}},[]);
  function mic(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){setStatus('Голосовой ввод не поддерживается этим браузером');return}if(listening){recognition.current?.stop();setListening(false);return}const r=new SR();recognition.current=r;r.lang='ru-RU';r.interimResults=false;r.onresult=e=>send(e.results[0][0].transcript);r.onerror=()=>{setListening(false);setStatus('Не удалось распознать речь')};r.onend=()=>setListening(false);r.start();setListening(true);setStatus('Слушаю…')}
 
  const [diag,setDiag]=useState({running:false,checkedAt:'',items:[]});
