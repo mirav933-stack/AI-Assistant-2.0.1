@@ -23,7 +23,8 @@ function App(){
  const savedSettings=readSettings();
  const[neuralVoice,setNeuralVoice]=useState(typeof savedSettings.neuralVoice==='string'?savedSettings.neuralVoice:'ru_RU-dmitri-medium');
  const[messages,setMessages]=useState(()=>{try{const saved=JSON.parse(localStorage.getItem('ai-assistant-history')||'null');return Array.isArray(saved)&&saved.length?saved:[WELCOME]}catch{return[WELCOME]}});
- const[memory,setMemory]=useState(readMemory);
+ const[memory,setMemory]=useState(readMemory),[videoPrompt,setVideoPrompt]=useState('Красочный качественный 3D-мультфильм о деревенской жизни. Бабушка Нюра работает в уютном огороде, поливает грядки и с улыбкой смотрит в камеру. Мягкий солнечный свет, плавное движение камеры, естественная анимация, вертикальное видео 9:16. Если загружено фото персонажа, точно сохрани его внешний вид.');
+ const[videoMode,setVideoMode]=useState('text'),[videoNotice,setVideoNotice]=useState('');
  const[input,setInput]=useState(''),[busy,setBusy]=useState(false),[listening,setListening]=useState(false),[voice,setVoice]=useState(savedSettings.voice!==false),[status,setStatus]=useState('Готов к быстрому облачному ответу');
  const[voices,setVoices]=useState([]),[voiceName,setVoiceName]=useState(typeof savedSettings.voiceName==='string'?savedSettings.voiceName:'');
  const end=useRef(null),recognition=useRef(null),engine=useRef(null),localFailed=useRef(false),memoryFile=useRef(null),ttsModule=useRef(null),audioContextRef=useRef(null),audioSourceRef=useRef(null);
@@ -50,7 +51,17 @@ function App(){
  function mic(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){setStatus('Голосовой ввод не поддерживается этим браузером');return}if(listening){recognition.current?.stop();setListening(false);return}const r=new SR();recognition.current=r;r.lang='ru-RU';r.interimResults=false;r.onresult=e=>send(e.results[0][0].transcript);r.onerror=()=>{setListening(false);setStatus('Не удалось распознать речь')};r.onend=()=>setListening(false);r.start();setListening(true);setStatus('Слушаю…')}
  const remembered=memory.name||memory.facts.length;
  return <main className="shell"><header><div className="logo">AI</div><div><h1>AI Assistant <span>2.0.1</span></h1><p>Персональный помощник</p></div><div className="live"><i/> готов</div><button type="button" className="clear" onClick={clearChat} title="Очистить историю диалога">Очистить чат</button></header>
- <section className="hero"><div className="orb">✦</div><div><h2>Чем займёмся сегодня?</h2><p>Быстрый облачный ИИ и локальный резерв.</p></div></section>
+ <section className="hero"><div className="orb">✦</div><div><h2>Чем займёмся сегодня?</h2><p>Быстрый облачный ИИ и локальный резерв.</p></div></section> 
+ <section className="video-studio">
+  <div className="video-heading"><div><b>🎬 Бесплатная видеостудия</b><p>Создавай короткие ролики через открытые Wan и LTX модели.</p></div><span className="free-tag">БЕСПЛАТНО</span></div>
+  <div className="video-modes"><button type="button" className={videoMode==='text'?'chosen':''} onClick={()=>setVideoMode('text')}>Текст → видео</button><button type="button" className={videoMode==='image'?'chosen':''} onClick={()=>setVideoMode('image')}>Фото → видео</button></div>
+  <textarea className="video-prompt" value={videoPrompt} onChange={e=>setVideoPrompt(e.target.value)} placeholder="Опиши, какое видео нужно создать…"/>
+  <div className="video-actions"><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(videoPrompt);setVideoNotice('Промпт скопирован. Вставь его в генератор.')}catch{setVideoNotice('Не удалось скопировать автоматически. Выдели текст и скопируй вручную.')}}}>Скопировать промпт</button>
+   <a className="video-open" href="https://wan2.video/free-ai-video-generator" target="_blank" rel="noreferrer">Открыть Wan · текст/фото ↗</a>
+   {videoMode==='image'&&<a className="video-open secondary" href="https://igorcsis.github.io/nifty-vid/" target="_blank" rel="noreferrer">Открыть NiftyVid · фото ↗</a>}
+  </div>
+  <small>{videoNotice||'Генерация выполняется на сторонних бесплатных GPU-серверах: возможны очередь, лимиты и временные сбои. Фото и промпт отправляются выбранному сервису — не загружай личные или конфиденциальные изображения. У NiftyVid короткий ролик до 4,5 секунды.'}</small>
+ </section>
  <section className="memory"><div><b>Память помощника</b><p>{memory.name?'Имя: '+memory.name+'. ':''}{memory.facts.length?('Фактов: '+memory.facts.length):(!memory.name?'Пока нет сохранённых фактов.':'')}</p></div><div className="memory-actions"><button type="button" onClick={exportMemory} disabled={!remembered}>Скачать копию</button><button type="button" onClick={()=>memoryFile.current?.click()}>Восстановить</button><button type="button" onClick={clearMemory} disabled={!remembered}>Очистить</button><input ref={memoryFile} type="file" accept="application/json,.json" hidden onChange={e=>importMemory(e.target.files?.[0])}/></div></section>
  <section className="chat">{messages.map((m,i)=><article key={i} className={'msg '+m.role}><b>{m.role==='user'?'Ты':'AI Assistant'}</b><p>{m.content}</p></article>)}{busy&&<article className="msg assistant"><b>AI Assistant</b><p className="dots">{status}</p></article>}<div ref={end}/></section>
  <form onSubmit={e=>{e.preventDefault();send()}}><button type="button" className={'mic '+(listening?'active':'')} onClick={mic} aria-label="Голосовой ввод">🎙</button><input value={input} onChange={e=>setInput(e.target.value)} placeholder="Напиши сообщение…" disabled={busy}/><button className="send" disabled={busy||!input.trim()}>Отправить ↗</button></form>
