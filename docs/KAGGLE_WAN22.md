@@ -40,6 +40,14 @@ if torch.cuda.is_available():
 3. Expand the GPU / ComfyUI area and choose **Загрузить готовый ролик из Kaggle**.
 4. Select the downloaded MP4. It will appear in the studio preview and can be played or downloaded.
 
+## Подключение собственного движка AI Assistant через ComfyUI
+
+В AI Assistant → AI-видеостудия → «Подключить собственный GPU через ComfyUI» можно использовать не только вручную вставленный JSON, но и кнопку **«Загрузить workflow JSON»**. В ComfyUI открой подходящий video workflow, экспортируй его через **Save (API Format)** и загрузи полученный JSON в приложение. В позитивный prompt вставь `{{PROMPT}}`, в negative prompt — `{{NEGATIVE_PROMPT}}`. Для image-to-video выбери режим **Фото → видео**, загрузи JPG/PNG/WEBP (до 20 МБ) и укажи `{{IMAGE_FILENAME}}` в поле узла LoadImage. При использовании текста диктора добавь `{{NARRATION}}` в совместимый узел workflow; само наличие текста не создаёт звук — для этого граф должен содержать TTS/audio и mux-узлы.
+
+После запуска движок проверяет ComfyUI, отправляет задачу в `/prompt`, отслеживает очередь и историю, скачивает готовые файлы через авторизованный `/view` и показывает видео прямо в студии. Для защищённого ComfyUI укажи Bearer token на время текущей вкладки; он не сохраняется в localStorage. Кнопка остановки прекращает отслеживание в браузере, но не гарантирует остановку уже выполняющейся GPU-задачи.
+
+Официальная инструкция HunyuanVideo-1.5 для ComfyUI и репакетированные веса: [ComfyUI guide](https://github.com/Tencent-Hunyuan/HunyuanVideo-1.5/blob/main/ComfyUI/README.md), [модели](https://huggingface.co/Comfy-Org/HunyuanVideo_1.5_repackaged), [workflow templates](https://github.com/Comfy-Org/workflow_templates/tree/main/templates). Официальный исходный проект указывает минимум 14 ГБ VRAM при offloading; конкретный ComfyUI workflow может требовать больше. Проверяй GPU и свободное место до загрузки больших весов.
+
 ## Persistent ComfyUI API
 
 To send jobs directly from the app, use a separately hosted ComfyUI server with a reachable HTTPS endpoint and CORS configured for the app origin. Kaggle notebook sessions are temporary and should not be exposed as a permanent public API. Do not publish an unauthenticated GPU endpoint.
