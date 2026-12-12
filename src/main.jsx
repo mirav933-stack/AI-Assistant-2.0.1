@@ -24,7 +24,7 @@ function App(){
  const[videoMode,setVideoMode]=useState('text'),[videoNotice,setVideoNotice]=useState(''),[videoNarration,setVideoNarration]=useState('');
  const[comfyUrl,setComfyUrl]=useState(()=>{try{return localStorage.getItem('ai-comfy-url')||''}catch{return''}});
  const[comfyWorkflow,setComfyWorkflow]=useState(()=>{try{return localStorage.getItem('ai-comfy-workflow')||''}catch{return''}});
- const[comfyToken,setComfyToken]=useState(''),[comfyBusy,setComfyBusy]=useState(false),[comfyStatus,setComfyStatus]=useState('Не подключено'),[comfyResult,setComfyResult]=useState(null);
+ const[comfyToken,setComfyToken]=useState(''),[comfyNegative,setComfyNegative]=useState(''),[comfyBusy,setComfyBusy]=useState(false),[comfyStatus,setComfyStatus]=useState('Не подключено'),[comfyResult,setComfyResult]=useState(null);
  const[comfyImage,setComfyImage]=useState(null);
  const comfyImageRef=useRef(null),comfyAbortRef=useRef(null);
 
@@ -334,7 +334,7 @@ function App(){
     if(!uploaded.ok||!up.name)throw new Error('Не удалось загрузить фото: '+(up.error||uploaded.status));
     imageName=up.name;
    }
-   const graph=replaceComfyTokens(workflow,{PROMPT:videoPrompt,NEGATIVE_PROMPT:'',IMAGE_FILENAME:imageName,NARRATION:videoNarration});
+   const graph=replaceComfyTokens(workflow,{PROMPT:videoPrompt,NEGATIVE_PROMPT:comfyNegative,IMAGE_FILENAME:imageName,NARRATION:videoNarration});
    setComfyStatus('Отправляю задачу в очередь ComfyUI…');
    const submitted=await fetch(base+'/prompt',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({prompt:graph}),signal:controller.signal});
    const job=await submitted.json().catch(()=>({}));
@@ -342,7 +342,7 @@ function App(){
    setComfyStatus('Задача '+job.prompt_id.slice(0,8)+' в очереди. Генерация идёт на GPU-сервере…');
    let history=null;
    for(let attempt=0;attempt<480;attempt++){
-    await new Promise((resolve,reject)=>{const t=setTimeout(resolve,2500);controller.signal.addEventListener('abort',()=>{clearTimeout(t);reject(new DOMException('Stopped','AbortError'))},{once:true})});
+    await new Promise((resolve,reject)=>{const abort=()=>{clearTimeout(t);reject(new DOMException('Stopped','AbortError'))};const t=setTimeout(()=>{controller.signal.removeEventListener('abort',abort);resolve()},2500);controller.signal.addEventListener('abort',abort,{once:true})});
     const poll=await fetch(base+'/history/'+encodeURIComponent(job.prompt_id),{headers,signal:controller.signal});
     if(!poll.ok)continue;
     const data=await poll.json();history=data[job.prompt_id]||data;
@@ -385,6 +385,7 @@ function App(){
    <label className="video-label">HTTPS-адрес ComfyUI API</label>
    <input className="comfy-input" value={comfyUrl} onChange={e=>setComfyUrl(e.target.value)} placeholder="https://твой-gpu-сервер:8188"/>
    <div className="comfy-actions"><button type="button" onClick={testComfy}>Проверить подключение</button><input type="password" autoComplete="off" value={comfyToken} onChange={e=>setComfyToken(e.target.value)} placeholder="Bearer token (если требуется)"/></div>
+   <label className="video-label">Negative prompt (необязательно)</label><textarea className="video-prompt video-script" value={comfyNegative} onChange={e=>setComfyNegative(e.target.value)} placeholder="Что исключить из кадра…"/>
    <label className="video-label">ComfyUI API workflow JSON</label>
    <textarea className="video-prompt comfy-workflow" value={comfyWorkflow} onChange={e=>setComfyWorkflow(e.target.value)} placeholder={'Вставь JSON из ComfyUI → Save (API Format). В positive prompt добавь {{PROMPT}}; для LoadImage используй {{IMAGE_FILENAME}}; при необходимости добавь {{NEGATIVE_PROMPT}}.'}/>
    <div className="comfy-actions"><button type="button" onClick={()=>comfyImageRef.current?.click()}>Выбрать фото (необязательно)</button><input ref={comfyImageRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setComfyImage(e.target.files?.[0]||null)}/></div>
