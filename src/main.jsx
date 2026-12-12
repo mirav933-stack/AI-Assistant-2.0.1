@@ -321,13 +321,17 @@ function App(){
    base=comfyBase();
    if(!comfyWorkflow.trim())throw new Error('Сначала вставь API workflow JSON из ComfyUI (Save API Format).');
    let workflow=JSON.parse(comfyWorkflow);
-   if(!workflow||typeof workflow!=='object'||Array.isArray(workflow))throw new Error('Workflow должен быть JSON-объектом ComfyUI API.');
-   if(!JSON.stringify(workflow).includes('{{PROMPT}}'))throw new Error('В workflow не найден {{PROMPT}}. Добавь этот маркер в поле positive prompt.');
+   if(!workflow||typeof workflow!=='object'||Array.isArray(workflow)||!Object.keys(workflow).length)throw new Error('Workflow должен быть непустым JSON-объектом ComfyUI API.');
+   const workflowText=JSON.stringify(workflow);
+   if(!workflowText.includes('{{PROMPT}}'))throw new Error('В workflow не найден {{PROMPT}}. Добавь этот маркер в поле positive prompt.');
+   if(comfyImage&&videoMode==='text')setVideoNotice('Загруженное фото будет передано в workflow как IMAGE_FILENAME. Для режима фото проверь, что workflow содержит LoadImage.');
    setComfyBusy(true);setComfyResult(null);setComfyStatus('Проверяю GPU-сервер…');
    const controller=new AbortController();comfyAbortRef.current=controller;
    const headers=await comfyHeaders();
    const ping=await fetch(base+'/system_stats',{headers,signal:controller.signal});
    if(!ping.ok)throw new Error('ComfyUI не отвечает: HTTP '+ping.status);
+   const serverInfo=await ping.json().catch(()=>({}));
+   if(serverInfo.system?.comfyui_version)setComfyStatus('ComfyUI '+serverInfo.system.comfyui_version+' · проверяю workflow…');
    let imageName='';
    if(comfyImage){
     setComfyStatus('Загружаю исходное фото в ComfyUI…');
@@ -341,7 +345,7 @@ function App(){
    setComfyStatus('Отправляю задачу в очередь ComfyUI…');
    const submitted=await fetch(base+'/prompt',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({prompt:graph}),signal:controller.signal});
    const job=await submitted.json().catch(()=>({}));
-   if(!submitted.ok||!job.prompt_id)throw new Error(job.error?.message||job.error||'ComfyUI не принял workflow · HTTP '+submitted.status);
+   if(!submitted.ok||!job.prompt_id){const details=job.node_errors?JSON.stringify(job.node_errors).slice(0,900):'';throw new Error((job.error?.message||job.error||'ComfyUI не принял workflow · HTTP '+submitted.status)+(details?' · Узлы: '+details:''));}
    setComfyStatus('Задача '+job.prompt_id.slice(0,8)+' в очереди. Генерация идёт на GPU-сервере…');
    let history=null;
    for(let attempt=0;attempt<480;attempt++){
@@ -351,14 +355,20 @@ function App(){
     const data=await poll.json();history=data[job.prompt_id]||data;
     if(history?.outputs&&Object.keys(history.outputs).length)break;
     if(history?.status?.status_str==='error')throw new Error('ComfyUI сообщил об ошибке генерации. Проверь очередь и консоль ComfyUI.');
-    if(attempt%8===0)setComfyStatus('Генерация выполняется… прошло '+Math.round((attempt+1)*2.5)+' сек.');
+    if(attempt%8===0){let queueText='';try{const qr=await fetch(base+'/queue',{headers,signal:controller.signal});if(qr.ok){const q=await qr.json();const running=Array.isArray(q.queue_running)?q.queue_running.length:0;const pending=Array.isArray(q.queue_pending)?q.queue_pending.length:0;queueText=' · в очереди: '+pending+', выполняется: '+running;}}catch{}setComfyStatus('Генерация выполняется… прошло '+Math.round((attempt+1)*2.5)+' сек.'+queueText);}
    }
    if(!history?.outputs)throw new Error('Задача ещё выполняется или не вернула результат. Открой очередь ComfyUI и проверь статус по ID '+job.prompt_id);
    const media=[];
    for(const node of Object.values(history.outputs))for(const kind of ['videos','gifs','images'])for(const file of (node?.[kind]||[])){
     if(!file?.filename)continue;
     const url=base+'/view?'+new URLSearchParams({filename:file.filename,subfolder:file.subfolder||'',type:file.type||'output'}).toString();
-    media.push({url,filename:file.filename,kind});
+    setComfyStatus('Загружаю результат: '+file.filename+'…');
+    const asset=await fetch(url,{headers,signal:controller.signal});
+    if(!asset.ok)throw new Error('Не удалось получить '+file.filename+' · HTTP '+asset.status);
+    const blob=await asset.blob();
+    if(!blob.size)throw new Error('ComfyUI вернул пустой файл: '+file.filename);
+    const objectUrl=URL.createObjectURL(blob);
+    media.push({url:objectUrl,objectUrl,sourceUrl:url,filename:file.filename,kind,mime:blob.type});
    }
    if(!media.length)throw new Error('Workflow завершился, но в outputs нет видео или изображений. Добавь SaveVideo или SaveImage в workflow.');
    setComfyResult({promptId:job.prompt_id,media});setComfyStatus('Готово · '+media.length+' файл(а) получено из ComfyUI.');
@@ -396,7 +406,7 @@ function App(){
    {comfyImage&&<small>Фото: {comfyImage.name}</small>}
    <div className="comfy-actions"><button type="button" className="video-open" onClick={startComfyGeneration} disabled={comfyBusy}>{comfyBusy?'Генерирую…':'🚀 Создать видео на GPU'}</button>{comfyBusy&&<button type="button" onClick={stopComfyTracking}>Остановить отслеживание</button>}</div>
    <small className="comfy-status">{comfyStatus}</small>
-   {comfyResult&&<div className="comfy-results">{comfyResult.media.map((item,i)=><div key={i}>{item.kind==='videos'||/\.(mp4|webm|mov)$/i.test(item.filename)?<video controls playsInline src={item.url}/>:<img src={item.url} alt="Результат ComfyUI"/>}<a href={item.url} target="_blank" rel="noreferrer">Открыть {item.filename}</a></div>)}</div>}
+   {comfyResult&&<div className="comfy-results">{comfyResult.media.map((item,i)=><div key={i}>{item.kind==='videos'||/\.(mp4|webm|mov)$/i.test(item.filename)?<video controls playsInline preload="metadata" src={item.url}/>:<img src={item.url} alt="Результат ComfyUI"/>}<a href={item.url} download={item.filename}>Скачать {item.filename}</a></div>)}</div>}
    <small>Подготовка: установи ComfyUI с Wan 2.2 или LTX Video на GPU-машине; включи API и CORS для домена этого приложения (например, --enable-cors-header https://aiassistant201.vercel.app). Экспортируй workflow через Save (API Format). Замени текст позитивного промпта маркером {{PROMPT}}, поле negative prompt — {{NEGATIVE_PROMPT}}, а имя файла в LoadImage — {{IMAGE_FILENAME}}. Для S2V добавь в граф загрузчик аудио и укажи имя аудиофайла вручную через сам ComfyUI. API-токен не сохраняется. Не публикуй открытый GPU endpoint без защиты.</small>
   </details>
   <div className="video-provider-list">
