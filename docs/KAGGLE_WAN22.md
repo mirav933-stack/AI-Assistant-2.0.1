@@ -2,7 +2,7 @@
 
 ## Быстрая проверка оборудования
 
-Перед загрузкой тяжёлых моделей импортируй в Kaggle готовый [диагностический ноутбук](../notebooks/kaggle_gpu_diagnostics.ipynb). Он проверяет тип GPU, объём VRAM, доступность CUDA и свободное место, затем сохраняет `ai-assistant-gpu-report.json`. Ноутбук не скачивает модели и не запускает генерацию.
+Перед загрузкой тяжёлых моделей импортируй в Kaggle готовый [диагностический ноутбук](../notebooks/kaggle_gpu_diagnostics.ipynb). Он проверяет тип GPU, объём VRAM, доступность CUDA и свободное место, затем сохраняет `ai-assistant-gpu-report.json`. Ноутбук не скачивает модели и не запускает генерацию. Скачай JSON-отчёт из панели Output Kaggle, открой AI Assistant → AI-видеостудия, нажми **Загрузить отчёт о GPU** и выбери файл. Студия покажет название GPU, объём VRAM, версию CUDA и рекомендацию по оборудованию.
 
 This is an experimental, free-quota path for producing a video and importing the MP4 into AI Assistant 2.0.1. Kaggle is a notebook runtime, not a permanent GPU API endpoint. A notebook session can stop; generated files should be downloaded before the session ends.
 
