@@ -9,14 +9,14 @@ const MEMORY_KEY='ai-assistant-memory';
 function readMemory(){try{const x=JSON.parse(localStorage.getItem(MEMORY_KEY)||'{}');return{name:typeof x.name==='string'?x.name:'',facts:Array.isArray(x.facts)?x.facts.filter(v=>typeof v==='string').slice(0,30):[]}}catch{return{name:'',facts:[]}}}
 function learnFromMessage(memory,message){
  const text=message.trim();
- const name=text.match(/(?:меня зовут|моё имя|мое имя)\\s+([А-ЯЁA-Z][А-ЯЁа-яёA-Za-z-]{1,30})/i);
+ const name=text.match(/(?:меня зовут|моё имя|мое имя)\s+([А-ЯЁA-Z][А-ЯЁа-яёA-Za-z-]{1,30})/i);
  if(name)return{...memory,name:name[1]};
- const fact=text.match(/(?:запомни(?:,)? что|сохрани в памяти(?:,)? что)\\s+(.+)/i);
+ const fact=text.match(/(?:запомни(?:,)? что|сохрани в памяти(?:,)? что)\s+(.+)/i);
  if(fact){const value=fact[1].trim().slice(0,240);if(value&&!memory.facts.includes(value))return{...memory,facts:[...memory.facts,value].slice(-30)}}
  return memory;
 }
-function memoryText(memory){return[memory.name?'Имя пользователя: '+memory.name+'.':'',...memory.facts.map(x=>'Факт о пользователе: '+x)].filter(Boolean).join('\\n')}
-function systemPrompt(memory){return 'Ты — AI Assistant 2.0.1, мужчина и дружелюбный персональный помощник. Общайся по-русски, спокойно, уверенно и по-дружески. Используй мужской род, говоря о себе: «я готов», «я понял». Не используй варианты вроде «сам(а)». Отвечай ясно, честно и полезно. Не утверждай, что сохранил информацию, если она не была явно сохранена приложением. Если не знаешь ответа — прямо скажи об этом.'+(memoryText(memory)?'\\n\\nСОХРАНЁННАЯ ПАМЯТЬ ПОЛЬЗОВАТЕЛЯ (используй как контекст, не выдумывай):\\n'+memoryText(memory):'');}
+function memoryText(memory){return[memory.name?'Имя пользователя: '+memory.name+'.':'',...memory.facts.map(x=>'Факт о пользователе: '+x)].filter(Boolean).join('\n')}
+function systemPrompt(memory){return 'Ты — AI Assistant 2.0.1, мужчина и дружелюбный персональный помощник. Общайся по-русски, спокойно, уверенно и по-дружески. Используй мужской род, говоря о себе: «я готов», «я понял». Не используй варианты вроде «сам(а)». Отвечай ясно, честно и полезно. Не утверждай, что сохранил информацию, если она не была явно сохранена приложением. Если не знаешь ответа — прямо скажи об этом.'+(memoryText(memory)?'\n\nСОХРАНЁННАЯ ПАМЯТЬ ПОЛЬЗОВАТЕЛЯ (используй как контекст, не выдумывай):\n'+memoryText(memory):'');}
 function App(){
  const[messages,setMessages]=useState(()=>{try{const saved=JSON.parse(localStorage.getItem('ai-assistant-history')||'null');return Array.isArray(saved)&&saved.length?saved:[WELCOME]}catch{return[WELCOME]}});
  const[memory,setMemory]=useState(readMemory);
