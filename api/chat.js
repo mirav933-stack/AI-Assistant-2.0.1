@@ -31,7 +31,8 @@ export default async function handler(req,res){
     if(provider.name==='BlockRun'&&(data?.error?.code||data?.code)==='FREE_TIER_RATE_LIMITED')failures[failures.length-1]='BlockRun: исчерпан бесплатный лимит';
     continue;
    }
-   const reply=data.choices?.[0]?.message?.content||data.text;
+   const rawReply=data?.choices?.[0]?.message?.content??data?.choices?.[0]?.text??data?.output_text??data?.text??data?.message?.content;
+   const reply=typeof rawReply==='string'?rawReply:Array.isArray(rawReply)?rawReply.map(part=>typeof part==='string'?part:part?.text||'').join(' ').trim():'';
    if(typeof reply==='string'&&reply.trim()){
     res.setHeader('X-AI-Provider',provider.name);
     return res.status(200).json({reply:reply.trim(),model:provider.model,provider:provider.name});
