@@ -20,17 +20,17 @@ function learnFromMessage(memory,message){
 function memoryText(memory){return[memory.name?'Имя пользователя: '+memory.name+'.':'',...memory.facts.map(x=>'Факт о пользователе: '+x)].filter(Boolean).join('\n')}
 function systemPrompt(memory){return 'Ты — AI Assistant 2.0.1, мужчина и дружелюбный персональный помощник. Общайся по-русски, спокойно, уверенно и по-дружески. Используй мужской род, говоря о себе: «я готов», «я понял». Не используй варианты вроде «сам(а)». Отвечай ясно, честно и полезно. Не утверждай, что сохранил информацию, если она не была явно сохранена приложением. Если не знаешь ответа — прямо скажи об этом.'+(memoryText(memory)?'\n\nСОХРАНЁННАЯ ПАМЯТЬ ПОЛЬЗОВАТЕЛЯ (используй как контекст, не выдумывай):\n'+memoryText(memory):'');}
 function App(){
+ const savedSettings=readSettings();
  const[neuralVoice,setNeuralVoice]=useState(typeof savedSettings.neuralVoice==='string'?savedSettings.neuralVoice:'ru_RU-dmitri-medium');
  const[messages,setMessages]=useState(()=>{try{const saved=JSON.parse(localStorage.getItem('ai-assistant-history')||'null');return Array.isArray(saved)&&saved.length?saved:[WELCOME]}catch{return[WELCOME]}});
  const[memory,setMemory]=useState(readMemory);
- const savedSettings=readSettings();
  const[input,setInput]=useState(''),[busy,setBusy]=useState(false),[listening,setListening]=useState(false),[voice,setVoice]=useState(savedSettings.voice!==false),[status,setStatus]=useState('Готов к быстрому облачному ответу');
  const[voices,setVoices]=useState([]),[voiceName,setVoiceName]=useState(typeof savedSettings.voiceName==='string'?savedSettings.voiceName:'');
  const end=useRef(null),recognition=useRef(null),engine=useRef(null),localFailed=useRef(false),memoryFile=useRef(null),ttsModule=useRef(null),audioRef=useRef(null),audioUrlRef=useRef(null);
  useEffect(()=>{end.current?.scrollIntoView({behavior:'smooth'});},[messages,busy]);
  useEffect(()=>{try{localStorage.setItem('ai-assistant-history',JSON.stringify(messages.slice(-80)))}catch{}},[messages]);
  useEffect(()=>{try{localStorage.setItem(MEMORY_KEY,JSON.stringify(memory))}catch{setStatus('Не удалось сохранить память: возможно, хранилище браузера заполнено.')}},[memory]);
- useEffect(()=>{try{localStorage.setItem(SETTINGS_KEY,JSON.stringify({voice,voiceName,neuralVoice}))}catch{}},[voice,voiceName]);
+ useEffect(()=>{try{localStorage.setItem(SETTINGS_KEY,JSON.stringify({voice,voiceName,neuralVoice}))}catch{}},[voice,voiceName,neuralVoice]);
  useEffect(()=>{if(!('speechSynthesis'in window))return;let initialized=false;const load=()=>{const all=window.speechSynthesis.getVoices().filter(v=>v.lang?.toLowerCase().startsWith('ru'));setVoices(all);if(!initialized&&all.length){initialized=true;const preferred=all.find(v=>/male|муж|dmitri|dmitry|dmitriy|pavel|yuri|yuriy|ivan|boris|mikhail|sergey|alexander|александр|дмитри|иван|павел|сергей|михаил/i.test(v.name));const saved=all.find(v=>v.name===voiceName);setVoiceName(saved?.name||preferred?.name||all[0].name);if(!saved&&!preferred)setStatus('На устройстве не найден явно мужской русский голос. Можно выбрать доступный голос или установить мужской голос в настройках Android.')}};load();window.speechSynthesis.onvoiceschanged=load;return()=>{window.speechSynthesis.onvoiceschanged=null}},[]);
  function clearChat(){setMessages([WELCOME]);window.speechSynthesis?.cancel();setStatus('История диалога очищена. Память сохранена.');}
  function clearMemory(){setMemory({name:'',facts:[]});setStatus('Сохранённая память очищена.');}
