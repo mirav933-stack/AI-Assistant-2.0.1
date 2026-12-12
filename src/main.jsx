@@ -76,7 +76,7 @@ function App(){
     pdfjs.GlobalWorkerOptions.workerSrc=workerUrl;
     const pdf=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useWorkerFetch:false}).promise;
     const pageLimit=Math.min(pdf.numPages,12),chunks=[];let total=0,scannedPages=0;
-    for(let pageNo=1;pageNo<=pageLimit&&total<12000;pageNo++){
+    for(let pageNo=1;pageNo<=pageLimit&&total<8000;pageNo++){
      const page=await pdf.getPage(pageNo),textContent=await page.getTextContent();
      let pageText=textContent.items.map(item=>item.str||'').join(' ').trim();
      if(pageText.length<25&&scannedPages<3){
@@ -94,8 +94,8 @@ function App(){
     content=chunks.join('\\n\\n');
     if(!content.trim())throw new Error('В PDF не удалось извлечь текст. Возможно, документ защищён или содержит только изображения с плохим качеством.');
     const extra=pdf.numPages>pageLimit?' Обработаны первые '+pageLimit+' из '+pdf.numPages+' страниц.':'';
-    setAttachment({name:file.name,content:content.slice(0,12000)});
-    setStatus('PDF обработан на устройстве. Извлечён текст до 12 000 символов.'+(scannedPages?' Распознано сканированных страниц: '+scannedPages+'.':'')+extra);
+    setAttachment({name:file.name,content:content.slice(0,8000)});
+    setStatus('PDF обработан на устройстве. Извлечён текст до 8 000 символов.'+(scannedPages?' Распознано сканированных страниц: '+scannedPages+'.':'')+extra);
    }else if(isImage){
     setStatus('Подготавливаю фотографию для распознавания…');
     const bitmap=await createImageBitmap(file);
@@ -103,8 +103,8 @@ function App(){
     content=await recognizeCanvas(canvas,'фотографию');
     canvas.width=0;canvas.height=0;
     if(!content)throw new Error('На фото не удалось распознать текст. Попробуй более чёткое и ровное изображение.');
-    setAttachment({name:file.name,content:content.slice(0,10000)});
-    setStatus('Текст на фото распознан локально. В запрос войдёт до 10 000 символов.');
+    setAttachment({name:file.name,content:content.slice(0,8000)});
+    setStatus('Текст на фото распознан локально. В запрос войдёт до 8 000 символов.');
    }else{
     content=await file.text();
     if(content.includes('\\u0000'))throw new Error('Файл похож на бинарный, а не текстовый.');
