@@ -319,7 +319,9 @@ function App(){
   let base;
   try{
    base=comfyBase();
-   if(!comfyWorkflow.trim())throw new Error('Сначала вставь API workflow JSON из ComfyUI (Save API Format).');
+   if(!comfyWorkflow.trim())throw new Error('Сначала загрузи API workflow JSON из ComfyUI (Save API Format).');
+   if(videoMode==='image'&&!comfyImage)throw new Error('Для режима «Фото + голос → видео» сначала выбери исходное фото.');
+   if(comfyImage&&(!['image/png','image/jpeg','image/webp'].includes(comfyImage.type)||comfyImage.size>20*1024*1024))throw new Error('Фото должно быть PNG/JPG/WEBP и не больше 20 МБ.');
    let workflow=JSON.parse(comfyWorkflow);
    if(!workflow||typeof workflow!=='object'||Array.isArray(workflow)||!Object.keys(workflow).length)throw new Error('Workflow должен быть непустым JSON-объектом ComfyUI API.');
    const workflowText=JSON.stringify(workflow);
@@ -333,7 +335,7 @@ function App(){
    const serverInfo=await ping.json().catch(()=>({}));
    if(serverInfo.system?.comfyui_version)setComfyStatus('ComfyUI '+serverInfo.system.comfyui_version+' · проверяю workflow…');
    let imageName='';
-   if(comfyImage){
+   if(comfyImage&&videoMode==='image'){
     setComfyStatus('Загружаю исходное фото в ComfyUI…');
     const form=new FormData();form.append('image',comfyImage);form.append('overwrite','true');
     const uploaded=await fetch(base+'/upload/image',{method:'POST',headers,body:form,signal:controller.signal});
@@ -402,7 +404,7 @@ function App(){
    <label className="video-label">ComfyUI API workflow JSON</label>
    <div className="comfy-actions"><button type="button" onClick={()=>comfyWorkflowFileRef.current?.click()}>Загрузить workflow JSON</button><input ref={comfyWorkflowFileRef} type="file" accept="application/json,.json" hidden onChange={e=>importComfyWorkflow(e.target.files?.[0])}/><span>{comfyWorkflow?'Workflow готов':'Файл не выбран'}</span></div>
    <textarea className="video-prompt comfy-workflow" value={comfyWorkflow} onChange={e=>setComfyWorkflow(e.target.value)} placeholder={'Вставь JSON из ComfyUI → Save (API Format). В positive prompt добавь {{PROMPT}}; для LoadImage используй {{IMAGE_FILENAME}}; при необходимости добавь {{NEGATIVE_PROMPT}}.'}/>
-   <div className="comfy-actions"><button type="button" onClick={()=>comfyImageRef.current?.click()}>Выбрать фото (необязательно)</button><input ref={comfyImageRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setComfyImage(e.target.files?.[0]||null)}/></div>
+   <div className="comfy-actions"><button type="button" onClick={()=>comfyImageRef.current?.click()}>Выбрать фото для I2V</button><input ref={comfyImageRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const file=e.target.files?.[0];if(file&&file.size>20*1024*1024){setComfyStatus('Фото слишком большое: максимум 20 МБ.');e.target.value='';return}setComfyImage(file||null)}}/></div>
    {comfyImage&&<small>Фото: {comfyImage.name}</small>}
    <div className="comfy-actions"><button type="button" className="video-open" onClick={startComfyGeneration} disabled={comfyBusy}>{comfyBusy?'Генерирую…':'🚀 Создать видео на GPU'}</button>{comfyBusy&&<button type="button" onClick={stopComfyTracking}>Остановить отслеживание</button>}</div>
    <small className="comfy-status">{comfyStatus}</small>
