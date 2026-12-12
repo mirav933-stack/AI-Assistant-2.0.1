@@ -48,7 +48,72 @@ function App(){
   try{const result=await cloudReply(history,updatedMemory,controller.signal);setMessages(x=>[...x,{role:'assistant',content:result.reply+'\\n\\n☁️ Облачный сервис: '+result.provider+' · '+result.model}]);speak(result.reply);setStatus('Ответ через '+result.provider+' · '+result.model);
   }catch(e){if(e?.name==='AbortError'){setStatus('Запрос остановлен.');}else{console.warn('Cloud AI unavailable:',e);setMessages(x=>[...x,{role:'assistant',content:'Облачный ИИ сейчас недоступен: '+e.message+' Повтори попытку немного позже.'}]);setStatus('Облако недоступно. Локальный режим отключён, чтобы не нагружать телефон.')}}finally{if(requestController.current===controller)requestController.current=null;setBusy(false)}}
  function stopRequest(){requestController.current?.abort();stopSpeech();setStatus('Останавливаю запрос и озвучивание…')}
- async function readAttachment(file){if(!file)return;const ext=file.name.split('.').pop()?.toLowerCase();const allowed=['txt','md','csv','json','pdf'];if(!allowed.includes(ext)){setStatus('Поддерживаются TXT, MD, CSV, JSON и PDF.');return}const isPdf=ext==='pdf';if(file.size>(isPdf?5*1024*1024:100000)){setStatus(isPdf?'PDF больше 5 МБ. Выбери файл поменьше, чтобы не перегружать телефон.':'Файл больше 100 КБ. Раздели его на части и загрузи нужный фрагмент.');return}try{let content='';if(isPdf){setStatus('Читаю PDF на устройстве…');const pdfjs=await import('pdfjs-dist');const worker=(await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;pdfjs.GlobalWorkerOptions.workerSrc=worker;const bytes=new Uint8Array(await file.arrayBuffer());const pdf=await pdfjs.getDocument({data:bytes,isEvalSupported:false,useWorkerFetch:false}).promise;const pageLimit=Math.min(pdf.numPages,12);const chunks=[];let total=0;for(let pageNo=1;pageNo<=pageLimit&&total<12000;pageNo++){const page=await pdf.getPage(pageNo);const textContent=await page.getTextContent();const pageText=textContent.items.map(item=>item.str||'').join(' ').trim();if(pageText){const chunk='[Страница '+pageNo+']\\n'+pageText;chunks.push(chunk);total+=chunk.length}}content=chunks.join('\\n\\n');if(!content.trim())throw new Error('В PDF не найден выделяемый текст. Возможно, это скан или фото — распознавание изображений пока не поддерживается.');const extra=pdf.numPages>pageLimit?' Обработаны первые '+pageLimit+' из '+pdf.numPages+' страниц.':'';setAttachment({name:file.name,content:content.slice(0,12000)});setStatus('PDF прочитан на устройстве. В запрос войдёт до 12 000 символов.'+extra)}else{content=await file.text();if(content.includes('\\u0000'))throw new Error('Файл похож на бинарный, а не текстовый.');setAttachment({name:file.name,content:content.slice(0,8000)});setStatus(content.length>8000?'Файл прочитан; в запрос войдут первые 8 000 символов.':'Файл прочитан и готов к отправке.')}}catch(e){console.warn('Attachment read failed:',e);setStatus(e.message||'Не удалось прочитать файл.')}finally{if(attachmentFile.current)attachmentFile.current.value=''}}
+ async function readAttachment(file){
+  if(!file)return;
+  const ext=file.name.split('.').pop()?.toLowerCase();
+  const isPdf=ext==='pdf',isImage=['jpg','jpeg','png','webp'].includes(ext);
+  const allowed=['txt','md','csv','json','pdf','jpg','jpeg','png','webp'];
+  if(!allowed.includes(ext)){setStatus('Поддерживаются TXT, MD, CSV, JSON, PDF, JPG, PNG и WEBP.');return}
+  if(file.size>(isPdf||isImage?5*1024*1024:100000)){setStatus('Файл больше допустимого размера: 5 МБ для PDF/фото или 100 КБ для текста.');return}
+  let ocrWorker=null;
+  async function recognizeCanvas(canvas,label){
+   if(!ocrWorker){setStatus('Загружаю OCR для русского и английского текста… При первом запуске нужны интернет и загрузка языковой модели.');const Tesseract=await import('tesseract.js');ocrWorker=await Tesseract.createWorker('rus+eng',1,{logger:m=>{if(m.status==='recognizing text')setStatus('Распознаю '+label+': '+Math.round((m.progress||0)*100)+'%');else if(m.status==='loading language traineddata')setStatus('Загружаю языковые данные OCR… '+Math.round((m.progress||0)*100)+'%')}})}
+   const result=await ocrWorker.recognize(canvas);
+   return (result?.data?.text||'').trim();
+  }
+  function fitCanvas(source,width,height,maxSide=1500){
+   const scale=Math.min(1,maxSide/Math.max(width,height));
+   const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
+   const ctx=canvas.getContext('2d',{willReadFrequently:false});if(!ctx)throw new Error('Не удалось подготовить изображение для распознавания.');
+   ctx.drawImage(source,0,0,canvas.width,canvas.height);return canvas;
+  }
+  try{
+   let content='';
+   if(isPdf){
+    setStatus('Читаю PDF на устройстве…');
+    const pdfjs=await import('pdfjs-dist');
+    const workerUrl=(await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+    pdfjs.GlobalWorkerOptions.workerSrc=workerUrl;
+    const pdf=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useWorkerFetch:false}).promise;
+    const pageLimit=Math.min(pdf.numPages,12),chunks=[];let total=0,scannedPages=0;
+    for(let pageNo=1;pageNo<=pageLimit&&total<12000;pageNo++){
+     const page=await pdf.getPage(pageNo),textContent=await page.getTextContent();
+     let pageText=textContent.items.map(item=>item.str||'').join(' ').trim();
+     if(pageText.length<25&&scannedPages<3){
+      scannedPages++;
+      const viewport=page.getViewport({scale:1});
+      const canvas=fitCanvas(document.createElement('canvas'),viewport.width,viewport.height,1400);
+      const renderCanvas=document.createElement('canvas');renderCanvas.width=canvas.width;renderCanvas.height=canvas.height;
+      const ctx=renderCanvas.getContext('2d');if(!ctx)throw new Error('Не удалось подготовить страницу PDF.');
+      await page.render({canvasContext:ctx,viewport:page.getViewport({scale:renderCanvas.width/viewport.width})}).promise;
+      pageText=await recognizeCanvas(renderCanvas,'страницу '+pageNo);
+      renderCanvas.width=0;renderCanvas.height=0;
+     }
+     if(pageText){const chunk='[Страница '+pageNo+']\\n'+pageText;chunks.push(chunk);total+=chunk.length}
+    }
+    content=chunks.join('\\n\\n');
+    if(!content.trim())throw new Error('В PDF не удалось извлечь текст. Возможно, документ защищён или содержит только изображения с плохим качеством.');
+    const extra=pdf.numPages>pageLimit?' Обработаны первые '+pageLimit+' из '+pdf.numPages+' страниц.':'';
+    setAttachment({name:file.name,content:content.slice(0,12000)});
+    setStatus('PDF обработан на устройстве. Извлечён текст до 12 000 символов.'+(scannedPages?' Распознано сканированных страниц: '+scannedPages+'.':'')+extra);
+   }else if(isImage){
+    setStatus('Подготавливаю фотографию для распознавания…');
+    const bitmap=await createImageBitmap(file);
+    const canvas=fitCanvas(bitmap,bitmap.width,bitmap.height,1800);bitmap.close?.();
+    content=await recognizeCanvas(canvas,'фотографию');
+    canvas.width=0;canvas.height=0;
+    if(!content)throw new Error('На фото не удалось распознать текст. Попробуй более чёткое и ровное изображение.');
+    setAttachment({name:file.name,content:content.slice(0,10000)});
+    setStatus('Текст на фото распознан локально. В запрос войдёт до 10 000 символов.');
+   }else{
+    content=await file.text();
+    if(content.includes('\\u0000'))throw new Error('Файл похож на бинарный, а не текстовый.');
+    setAttachment({name:file.name,content:content.slice(0,8000)});
+    setStatus(content.length>8000?'Файл прочитан; в запрос войдут первые 8 000 символов.':'Файл прочитан и готов к отправке.');
+   }
+  }catch(e){console.warn('Attachment read failed:',e);setStatus(e.message||'Не удалось прочитать файл.')}
+  finally{if(ocrWorker){try{await ocrWorker.terminate()}catch{}}if(attachmentFile.current)attachmentFile.current.value=''}
+ }
  function mic(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){setStatus('Голосовой ввод не поддерживается этим браузером');return}if(listening){recognition.current?.stop();setListening(false);return}const r=new SR();recognition.current=r;r.lang='ru-RU';r.interimResults=false;r.onresult=e=>send(e.results[0][0].transcript);r.onerror=()=>{setListening(false);setStatus('Не удалось распознать речь')};r.onend=()=>setListening(false);r.start();setListening(true);setStatus('Слушаю…')}
 
  const [diag,setDiag]=useState({running:false,checkedAt:'',items:[]});
@@ -85,8 +150,8 @@ function App(){
  </section>
  <section className="memory"><div><b>Память помощника</b><p>{memory.name?'Имя: '+memory.name+'. ':''}{memory.facts.length?('Фактов: '+memory.facts.length):(!memory.name?'Пока нет сохранённых фактов.':'')}</p></div><div className="memory-actions"><button type="button" onClick={exportMemory} disabled={!remembered}>Скачать копию</button><button type="button" onClick={()=>memoryFile.current?.click()}>Восстановить</button><button type="button" onClick={clearMemory} disabled={!remembered}>Очистить</button><input ref={memoryFile} type="file" accept="application/json,.json" hidden onChange={e=>importMemory(e.target.files?.[0])}/></div></section>
  <section className="chat">{messages.map((m,i)=><article key={i} className={'msg '+m.role}><b>{m.role==='user'?'Ты':'AI Assistant'}</b><p>{m.content}</p>{m.role==='assistant'&&<div className="message-tools"><button type="button" onClick={()=>copyMessage(m.content)}>Копировать</button><button type="button" onClick={()=>speak(m.content)}>Озвучить</button></div>}</article>)}{busy&&<article className="msg assistant"><b>AI Assistant</b><p className="dots">{status}</p></article>}<div ref={end}/></section>
- <form onSubmit={e=>{e.preventDefault();send()}}><button type="button" className={'mic '+(listening?'active':'')} onClick={mic} aria-label="Голосовой ввод">🎙</button><input value={input} onChange={e=>setInput(e.target.value)} placeholder="Напиши сообщение…" disabled={busy}/><button type="button" className="clear" onClick={()=>attachmentFile.current?.click()} disabled={busy} aria-label="Прикрепить текстовый файл">📎</button><input ref={attachmentFile} type="file" accept=".txt,.md,.csv,.json,.pdf,application/pdf,text/plain,text/markdown,text/csv,application/json" hidden onChange={e=>readAttachment(e.target.files?.[0])}/><button className="send" disabled={busy||(!input.trim()&&!attachment)}>Отправить ↗</button></form>{attachment&&<div className="attachment-chip"><span>📄 {attachment.name}</span><button type="button" onClick={()=>{setAttachment(null);setStatus('Файл удалён из запроса.')}}>Убрать</button></div>}
+ <form onSubmit={e=>{e.preventDefault();send()}}><button type="button" className={'mic '+(listening?'active':'')} onClick={mic} aria-label="Голосовой ввод">🎙</button><input value={input} onChange={e=>setInput(e.target.value)} placeholder="Напиши сообщение…" disabled={busy}/><button type="button" className="clear" onClick={()=>attachmentFile.current?.click()} disabled={busy} aria-label="Прикрепить файл или фотографию">📎</button><input ref={attachmentFile} type="file" accept=".txt,.md,.csv,.json,.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp,text/plain,text/markdown,text/csv,application/json" hidden onChange={e=>readAttachment(e.target.files?.[0])}/><button className="send" disabled={busy||(!input.trim()&&!attachment)}>Отправить ↗</button></form>{attachment&&<div className="attachment-chip"><span>📄 {attachment.name}</span><button type="button" onClick={()=>{setAttachment(null);setStatus('Файл удалён из запроса.')}}>Убрать</button></div>}
  <footer><span>{status}</span><div className="voice-controls"><button type="button" className="clear" onClick={retryLast} disabled={busy||!messages.some(m=>m.role==='user')}>Повторить</button><button type="button" className="clear" onClick={stopRequest} disabled={!busy}>Стоп ответ</button><button type="button" className="clear" onClick={stopSpeech}>Стоп звук</button><label><input type="checkbox" checked={voice} onChange={e=>{setVoice(e.target.checked);window.speechSynthesis?.cancel();if(audioSourceRef.current){try{audioSourceRef.current.stop()}catch{}audioSourceRef.current=null}}}/> Нейроголос</label><select aria-label="Мужской нейроголос" value={neuralVoice} onChange={e=>setNeuralVoice(e.target.value)}><option value="ru_RU-dmitri-medium">Дмитрий · мужской</option><option value="ru_RU-denis-medium">Денис · мужской</option><option value="ru_RU-ruslan-medium">Руслан · мужской</option></select><button type="button" className="clear" onClick={testVoice}>Проверить</button></div></footer>
- <small className="note">Прикрепление поддерживает TXT, MD, CSV и JSON до 100 КБ (до 8 000 символов), а также PDF до 5 МБ: извлекается выделяемый текст максимум с 12 страниц и до 12 000 символов прямо на устройстве. Сканированные PDF без текстового слоя и изображения не распознаются. Содержимое отправляется облачному провайдеру вместе с вопросом. История и память хранятся в этом браузере на устройстве. Память добавляется по фразам «Меня зовут…» и «Запомни, что…». Её можно скачать в резервный JSON-файл и восстановить на другом устройстве. Для ответа сохранённая память передаётся облачному ИИ вместе с сообщениями. Не отправляй пароли и личные документы. Нейроголос Piper синтезирует русскую речь прямо на устройстве. Первая загрузка выбранного голоса — около 63 МБ; затем модель кэшируется. Текст ответа не отправляется сервису озвучки. При ошибке используется системный голос телефона.</small></main>
+ <small className="note">Прикрепление поддерживает TXT, MD, CSV и JSON до 100 КБ, PDF и фото JPG/PNG/WEBP до 5 МБ. OCR русского и английского текста выполняется на устройстве; для сканированных PDF распознаются до 3 страниц, для фото — до 10 000 символов. Для PDF извлекается до 12 страниц и 12 000 символов. Первый OCR-запуск загружает языковые данные из интернета; распознанный текст отправляется облачному ИИ вместе с вопросом, исходный файл не отправляется. История и память хранятся в этом браузере на устройстве. Память добавляется по фразам «Меня зовут…» и «Запомни, что…». Её можно скачать в резервный JSON-файл и восстановить на другом устройстве. Для ответа сохранённая память передаётся облачному ИИ вместе с сообщениями. Не отправляй пароли и личные документы. Нейроголос Piper синтезирует русскую речь прямо на устройстве. Первая загрузка выбранного голоса — около 63 МБ; затем модель кэшируется. Текст ответа не отправляется сервису озвучки. При ошибке используется системный голос телефона.</small></main>
 }
 createRoot(document.getElementById('root')).render(<App/>);
