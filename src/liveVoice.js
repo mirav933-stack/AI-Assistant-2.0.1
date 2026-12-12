@@ -54,17 +54,18 @@ export async function startGeminiLiveVoice(apiKey,handlers={},context=''){
  };
  const fail=(message)=>{emit('onError',message);cleanup()};
  try{
+  emit('onStatus','Включаю микрофон и аудиосистему…');
+  context=new AudioContext({sampleRate:16000});
+  await context.resume();
+  await context.audioWorklet.addModule('/audio-processors/live-capture.worklet.js');
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+  if(closed)throw new Error('Запуск отменён.');
   emit('onStatus','Получаю защищённый временный доступ к Gemini Live…');
   const tokenResponse=await fetch('/api/live-token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({apiKey})});
   const tokenData=await tokenResponse.json().catch(()=>({}));
   if(!tokenResponse.ok||!tokenData.token)throw new Error(tokenData.error||'Не удалось получить временный токен Gemini.');
   if(closed)throw new Error('Запуск потокового разговора отменён.');
   emit('onStatus','Подключаю потоковый аудиоканал…');
-  context=new AudioContext({sampleRate:16000});
-  await context.resume();
-  await context.audioWorklet.addModule('/audio-processors/live-capture.worklet.js');
-  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
-  if(closed)throw new Error('Запуск отменён.');
   socket=new WebSocket(WS_ENDPOINT+encodeURIComponent(tokenData.token));
   await new Promise((resolve,reject)=>{
    const timeout=setTimeout(()=>reject(new Error('Gemini Live не ответил при подключении.')),20000);
