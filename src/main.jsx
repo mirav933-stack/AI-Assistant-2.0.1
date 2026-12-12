@@ -47,9 +47,27 @@ function App(){
   try{const answer=await cloudReply(history,updatedMemory);setMessages(x=>[...x,{role:'assistant',content:answer}]);speak(answer);if(!voice)setStatus('Облачное подключение готово');
   }catch(e){console.warn('Cloud AI unavailable:',e);setMessages(x=>[...x,{role:'assistant',content:'Облачный ИИ сейчас недоступен: '+e.message+' Повтори попытку немного позже.'}]);setStatus('Облако недоступно. Локальный режим отключён, чтобы не нагружать телефон.')}finally{setBusy(false)}}
  function mic(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){setStatus('Голосовой ввод не поддерживается этим браузером');return}if(listening){recognition.current?.stop();setListening(false);return}const r=new SR();recognition.current=r;r.lang='ru-RU';r.interimResults=false;r.onresult=e=>send(e.results[0][0].transcript);r.onerror=()=>{setListening(false);setStatus('Не удалось распознать речь')};r.onend=()=>setListening(false);r.start();setListening(true);setStatus('Слушаю…')}
+
+ const [diag,setDiag]=useState({running:false,checkedAt:'',items:[]});
+ async function runDiagnostics(){
+  if(diag.running)return;
+  setDiag({running:true,checkedAt:'',items:[]});
+  const items=[];const add=(name,ok,detail)=>items.push({name,ok,detail});
+  try{const k='ai-assistant-diagnostic-test';localStorage.setItem(k,'ok');const ok=localStorage.getItem(k)==='ok';localStorage.removeItem(k);add('Локальное хранилище',ok,ok?'Память браузера доступна.':'Тестовая запись не прочитана.')}catch(e){add('Локальное хранилище',false,e.message||'Доступ запрещён.')}
+  try{const h=JSON.parse(localStorage.getItem('ai-assistant-history')||'[]');add('История чата',Array.isArray(h),'Сообщений: '+(Array.isArray(h)?h.length:0))}catch{add('История чата',false,'Не удалось прочитать историю.')}
+  const sr=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
+  add('Голосовой ввод',sr,sr?'Web Speech API доступен.':'API распознавания речи не найден.');
+  add('Системное озвучивание',!!window.speechSynthesis,window.speechSynthesis?'SpeechSynthesis доступен.':'SpeechSynthesis недоступен.');
+  add('Микрофон API',!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia),navigator.mediaDevices?.getUserMedia?'API доступен; разрешение проверяется при записи.':'API микрофона недоступен.');
+  add('Piper',!!ttsModule.current,ttsModule.current?'Модуль загружался в этой вкладке.':'Не проверялся полностью; нажми «Проверить» в настройках голоса.');
+  setDiag({running:true,checkedAt:new Date().toLocaleString('ru-RU'),items:[...items]});
+  try{setStatus('Проверяю реальный ответ облачного ИИ…');const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'Ответь одним словом: ПРОВЕРКА'}],memory:{}})});const data=await response.json().catch(()=>({}));add('Облачный ИИ',response.ok&&typeof data.reply==='string'&&!!data.reply.trim(),response.ok?'Ответ получен. Модель: '+(data.model||'название не сообщено'):'Ошибка '+response.status+': '+(data.error||'нет подробностей'))}catch(e){add('Облачный ИИ',false,e.message||'Сетевая ошибка.')}
+  setDiag({running:false,checkedAt:new Date().toLocaleString('ru-RU'),items});setStatus('Диагностика завершена. Результаты показаны на экране.');
+ }
  const remembered=memory.name||memory.facts.length;
  return <main className="shell"><header><div className="logo">AI</div><div><h1>AI Assistant <span>2.0.1</span></h1><p>Персональный помощник</p></div><div className="live"><i/> готов</div><button type="button" className="clear" onClick={exportChat} title="Скачать переписку">Экспорт</button><button type="button" className="clear" onClick={clearChat} title="Очистить историю диалога">Очистить чат</button></header>
  <section className="hero"><div className="orb">✦</div><div><h2>Чем займёмся сегодня?</h2><p>Облачный ИИ · без тяжёлой нагрузки на телефон.</p></div></section> 
+ <section className="diagnostics"><div className="diagnostic-head"><div><b>🩺 Самодиагностика</b><p>Проверка браузера, памяти, голосовых интерфейсов и реального облачного ответа.</p></div><button type="button" onClick={runDiagnostics} disabled={diag.running}>{diag.running?'Проверяю…':'Запустить проверку'}</button></div>{diag.checkedAt&&<small className="diag-time">Последняя проверка: {diag.checkedAt}</small>}{diag.items.length>0&&<div className="diag-results">{diag.items.map((item,i)=><div className="diag-item" key={i}><span className={item.ok?'diag-ok':'diag-bad'}>{item.ok?'✓':'!'}</span><div><b>{item.name}</b><p>{item.detail}</p></div></div>)}</div>}<small>Тест облака отправляет короткий запрос и расходует один бесплатный запрос. Piper полностью проверяется только при воспроизведении.</small></section>
  <section className="video-studio">
   <div className="video-heading"><div><b>🎬 Бесплатная видеостудия</b><p>Создавай короткие ролики через открытые Wan и LTX модели.</p></div><span className="free-tag">БЕСПЛАТНО</span></div>
   <div className="video-modes"><button type="button" className={videoMode==='text'?'chosen':''} onClick={()=>setVideoMode('text')}>Текст → видео</button><button type="button" className={videoMode==='image'?'chosen':''} onClick={()=>setVideoMode('image')}>Фото → видео</button></div>
