@@ -82,8 +82,8 @@ function App(){
      if(pageText.length<25&&scannedPages<3){
       scannedPages++;
       const viewport=page.getViewport({scale:1});
-      const canvas=fitCanvas(document.createElement('canvas'),viewport.width,viewport.height,1400);
-      const renderCanvas=document.createElement('canvas');renderCanvas.width=canvas.width;renderCanvas.height=canvas.height;
+      const pageScale=Math.min(1,1400/Math.max(viewport.width,viewport.height));
+      const renderCanvas=document.createElement('canvas');renderCanvas.width=Math.max(1,Math.round(viewport.width*pageScale));renderCanvas.height=Math.max(1,Math.round(viewport.height*pageScale));
       const ctx=renderCanvas.getContext('2d');if(!ctx)throw new Error('Не удалось подготовить страницу PDF.');
       await page.render({canvasContext:ctx,viewport:page.getViewport({scale:renderCanvas.width/viewport.width})}).promise;
       pageText=await recognizeCanvas(renderCanvas,'страницу '+pageNo);
