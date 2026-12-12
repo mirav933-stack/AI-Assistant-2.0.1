@@ -11,8 +11,11 @@ export default async function handler(req,res){
   try{
    const r=await fetch(p.url,{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({model:p.model,messages:[{role:'user',content:'Ответь одним словом: ПРОВЕРКА'}],max_tokens:12})});
    const raw=await r.text();let data={};try{data=JSON.parse(raw)}catch{}
-   const reply=data?.choices?.[0]?.message?.content;
-   results.push({name:p.name,ok:r.ok&&typeof reply==='string'&&!!reply.trim(),status:r.status,latencyMs:Date.now()-start,detail:r.ok?'Тестовый ответ получен.':(data?.error?.message||data?.error||data?.message||('HTTP '+r.status))});
+   const rawReply=data?.choices?.[0]?.message?.content??data?.choices?.[0]?.text??data?.output_text??data?.text??data?.message?.content;
+   const reply=typeof rawReply==='string'?rawReply:Array.isArray(rawReply)?rawReply.map(part=>typeof part==='string'?part:part?.text||'').join(' ').trim():'';
+   const ok=r.ok&&typeof reply==='string'&&!!reply.trim();
+   const detail=!r.ok?(data?.error?.message||data?.error||data?.message||('HTTP '+r.status)):ok?'Тестовый ответ распознан.':'HTTP 200, но формат ответа не распознан. Поля: '+Object.keys(data||{}).join(', ');
+   results.push({name:p.name,ok,status:r.status,latencyMs:Date.now()-start,detail});
   }catch(e){results.push({name:p.name,ok:false,status:0,latencyMs:Date.now()-start,detail:e?.name==='AbortError'?'Тайм-аут проверки.':(e?.message||'Сетевая ошибка.')})}
   finally{clearTimeout(timer)}
  }
