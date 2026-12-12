@@ -357,8 +357,8 @@ function App(){
     const poll=await fetch(base+'/history/'+encodeURIComponent(job.prompt_id),{headers,signal:controller.signal});
     if(!poll.ok)continue;
     const data=await poll.json();history=data[job.prompt_id]||data;
-    if(history?.outputs&&Object.keys(history.outputs).length)break;
     if(history?.status?.status_str==='error')throw new Error('ComfyUI сообщил об ошибке генерации. Проверь очередь и консоль ComfyUI.');
+    if(history?.status?.completed===true||history?.status?.status_str==='success')break;
     if(attempt%8===0){let queueText='';try{const qr=await fetch(base+'/queue',{headers,signal:controller.signal});if(qr.ok){const q=await qr.json();const running=Array.isArray(q.queue_running)?q.queue_running.length:0;const pending=Array.isArray(q.queue_pending)?q.queue_pending.length:0;queueText=' · в очереди: '+pending+', выполняется: '+running;}}catch{}setComfyStatus('Генерация выполняется… прошло '+Math.round((attempt+1)*2.5)+' сек.'+queueText);}
    }
    if(!history?.outputs)throw new Error('Задача ещё выполняется или не вернула результат. Открой очередь ComfyUI и проверь статус по ID '+job.prompt_id);
