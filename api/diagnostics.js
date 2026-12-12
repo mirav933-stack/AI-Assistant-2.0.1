@@ -10,7 +10,7 @@ export default async function handler(req,res){
   const start=Date.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4500);
   try{
    const r=await fetch(p.url,{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({model:p.model,messages:[{role:'user',content:'Ответь одним словом: ПРОВЕРКА'}],max_tokens:12})});
-   const raw=await r.text();let data={};try{data=JSON.parse(raw)}catch{}
+   const raw=await r.text();if(raw.length>100000){results.push({name:p.name,ok:false,status:r.status,latencyMs:Date.now()-start,detail:'Ответ сервиса слишком большой для диагностической проверки.'});continue;}let data={};try{data=JSON.parse(raw)}catch{}
    const rawReply=data?.choices?.[0]?.message?.content??data?.choices?.[0]?.text??data?.output_text??data?.text??data?.message?.content;
    const reply=typeof rawReply==='string'?rawReply:Array.isArray(rawReply)?rawReply.map(part=>typeof part==='string'?part:part?.text||'').join(' ').trim():'';
    const ok=r.ok&&typeof reply==='string'&&!!reply.trim();
