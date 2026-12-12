@@ -25,7 +25,7 @@ function App(){
  const[voiceChat,setVoiceChat]=useState(false);
  const[input,setInput]=useState(''),[busy,setBusy]=useState(false),[listening,setListening]=useState(false),[voice,setVoice]=useState(savedSettings.voice!==false),[status,setStatus]=useState('Готов к быстрому облачному ответу'),[attachment,setAttachment]=useState(null);
  const[voices,setVoices]=useState([]),[voiceName,setVoiceName]=useState(typeof savedSettings.voiceName==='string'?savedSettings.voiceName:'');
- const end=useRef(null),recognition=useRef(null),memoryFile=useRef(null),attachmentFile=useRef(null),ttsModule=useRef(null),ttsSessionRef=useRef(null),audioContextRef=useRef(null),audioSourceRef=useRef(null),requestController=useRef(null),voiceChatRef=useRef(false),voiceRequestRef=useRef(false),voiceRestartTimer=useRef(null);
+ const end=useRef(null),recognition=useRef(null),memoryFile=useRef(null),attachmentFile=useRef(null),ttsModule=useRef(null),ttsSessionRef=useRef(null),audioContextRef=useRef(null),audioSourceRef=useRef(null),requestController=useRef(null),voiceChatRef=useRef(false),voiceRequestRef=useRef(false),voiceRestartTimer=useRef(null),voiceSessionRef=useRef(0),lastVoiceTranscriptRef=useRef('');
  useEffect(()=>{end.current?.scrollIntoView({behavior:'smooth'});},[messages,busy]);
  useEffect(()=>{try{localStorage.setItem('ai-assistant-history',JSON.stringify(messages.slice(-80)))}catch{}},[messages]);
  useEffect(()=>{try{localStorage.setItem(MEMORY_KEY,JSON.stringify(memory))}catch{setStatus('Не удалось сохранить память: возможно, хранилище браузера заполнено.')}},[memory]);
@@ -46,11 +46,28 @@ function App(){
  async function speak(text){if(!voice)return;return new Promise(async resolve=>{let finished=false;const done=()=>{if(!finished){finished=true;resolve()}};try{window.speechSynthesis?.cancel();unlockAudio();const ctx=audioContextRef.current;if(!ctx)throw new Error('Браузер не поддерживает AudioContext');if(ctx.state==='suspended')await ctx.resume();if(audioSourceRef.current){try{audioSourceRef.current.stop()}catch{}audioSourceRef.current=null}if(!ttsModule.current)ttsModule.current=import('@realtimex/piper-tts-web');const tts=await ttsModule.current;setStatus('Готовлю нейросетевой мужской голос… При первом запуске загружается модель около 63 МБ.');if(!ttsSessionRef.current||ttsSessionRef.current.voiceId!==neuralVoice){ttsSessionRef.current={voiceId:neuralVoice,session:new tts.TtsSession({voiceId:neuralVoice,allowLocalModels:true,fallbackStrategy:'auto',progress:p=>{if(p?.total)setStatus('Загружаю голос: '+Math.round(p.loaded/p.total*100)+'%')}})}}const wav=await ttsSessionRef.current.session.predict(String(text).slice(0,5000));const buffer=await ctx.decodeAudioData(await wav.arrayBuffer());const source=ctx.createBufferSource();source.buffer=buffer;source.connect(ctx.destination);audioSourceRef.current=source;source.onended=()=>{if(audioSourceRef.current===source)audioSourceRef.current=null;done()};source.start(0);setStatus('Отвечаю нейросетевым голосом '+(neuralVoice.includes('dmitri')?'Дмитрий':neuralVoice.includes('denis')?'Денис':'Руслан')+'.')}catch(e){console.warn('Neural TTS unavailable; using device voice:',e);setStatus('Ошибка нейроголоса: '+(e?.message||String(e)).slice(0,180)+' — использую голос телефона.');try{window.speechSynthesis?.cancel();const u=new SpeechSynthesisUtterance(String(text));u.lang='ru-RU';u.rate=.94;u.pitch=.82;const selected=voices.find(v=>v.name===voiceName)||voices[0];if(selected)u.voice=selected;u.onend=done;u.onerror=done;window.speechSynthesis.speak(u)}catch{done()}}})}
  function testVoice(){unlockAudio();speak('Привет, брат. Я твой AI-помощник. Рад тебя слышать. Чем займёмся сегодня?');}
  async function cloudReply(history,currentMemory,signal){setStatus('Отправляю запрос облачному ИИ…');const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal,body:JSON.stringify({messages:history,memory:currentMemory})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Бесплатный облачный ИИ временно недоступен. Попробуй ещё раз чуть позже.');return{reply:data.reply||'Облачный ИИ вернул пустой ответ.',provider:data.provider||'Провайдер не указан',model:data.model||'Модель не указана'}}
- async function send(text=input,fromVoice=false){const typed=text.trim();if(fromVoice)voiceRequestRef.current=true;const q=[typed,attachment?'\\n\\n[Содержимое файла '+attachment.name+']\\n'+attachment.content:''].filter(Boolean).join('\\n\\n');if(!q||busy)return;unlockAudio();setInput('');setAttachment(null);if(attachmentFile.current)attachmentFile.current.value='';const next=[...messages,{role:'user',content:q}];setMessages(next);const updatedMemory=learnFromMessage(memory,q);if(updatedMemory!==memory)setMemory(updatedMemory);setBusy(true);
+ async function send(text=input,fromVoice=false){
+  const typed=text.trim();const q=[typed,attachment?'\\n\\n[Содержимое файла '+attachment.name+']\\n'+attachment.content:''].filter(Boolean).join('\\n\\n');
+  if(!q||busy)return;
+  const voiceSession=voiceSessionRef.current;if(fromVoice)voiceRequestRef.current=true;
+  unlockAudio();setInput('');setAttachment(null);if(attachmentFile.current)attachmentFile.current.value='';
+  const next=[...messages,{role:'user',content:q}];setMessages(next);const updatedMemory=learnFromMessage(memory,q);if(updatedMemory!==memory)setMemory(updatedMemory);setBusy(true);
   const controller=new AbortController();requestController.current=controller;
   const history=next.filter(m=>m.role==='user'||m.role==='assistant').slice(-10);
-  try{const result=await cloudReply(history,updatedMemory,controller.signal);setMessages(x=>[...x,{role:'assistant',content:result.reply+'\\n\\n☁️ Облачный сервис: '+result.provider+' · '+result.model}]);if(voiceChatRef.current)await speak(result.reply);else speak(result.reply);setStatus('Ответ через '+result.provider+' · '+result.model);
-  }catch(e){if(e?.name==='AbortError'){setStatus('Запрос остановлен.');}else{console.warn('Cloud AI unavailable:',e);setMessages(x=>[...x,{role:'assistant',content:'Облачный ИИ сейчас недоступен: '+e.message+' Повтори попытку немного позже.'}]);setStatus('Облако недоступно. Локальный режим отключён, чтобы не нагружать телефон.')}}finally{if(requestController.current===controller)requestController.current=null;setBusy(false);if(fromVoice)voiceRequestRef.current=false;if(voiceChatRef.current){clearTimeout(voiceRestartTimer.current);voiceRestartTimer.current=setTimeout(()=>startListening(),700)}}}
+  try{
+   const result=await cloudReply(history,updatedMemory,controller.signal);
+   setMessages(x=>[...x,{role:'assistant',content:result.reply+'\\n\\n☁️ Облачный сервис: '+result.provider+' · '+result.model}]);
+   const sessionStillActive=!fromVoice||(voiceChatRef.current&&voiceSessionRef.current===voiceSession);
+   if(sessionStillActive){if(voiceChatRef.current||fromVoice)await speak(result.reply);else speak(result.reply);}
+   setStatus('Ответ через '+result.provider+' · '+result.model);
+  }catch(e){
+   if(e?.name==='AbortError'){setStatus('Запрос остановлен.');}
+   else{console.warn('Cloud AI unavailable:',e);const errorText='Облачный ИИ сейчас недоступен: '+e.message+' Повтори попытку немного позже.';setMessages(x=>[...x,{role:'assistant',content:errorText}]);setStatus('Облако недоступно. Локальный режим отключён, чтобы не нагружать телефон.');if(fromVoice&&voiceChatRef.current&&voiceSessionRef.current===voiceSession)await speak('Сейчас не удалось подключиться к облачному помощнику. Попробуй ещё раз через минуту.');}
+  }finally{
+   if(requestController.current===controller)requestController.current=null;setBusy(false);if(fromVoice)voiceRequestRef.current=false;
+   if(voiceChatRef.current&&voiceSessionRef.current===voiceSession){clearTimeout(voiceRestartTimer.current);voiceRestartTimer.current=setTimeout(()=>startListening(),650);}
+  }
+ }
  function stopRequest(){requestController.current?.abort();stopSpeech();setStatus('Останавливаю запрос и озвучивание…')}
  async function readAttachment(file){
   if(!file)return;
@@ -118,8 +135,39 @@ function App(){
   }catch(e){console.warn('Attachment read failed:',e);setStatus(e.message||'Не удалось прочитать файл.')}
   finally{if(ocrWorker){try{await ocrWorker.terminate()}catch{}}if(attachmentFile.current)attachmentFile.current.value=''}
  }
- function startListening(){if(!voiceChatRef.current||recognition.current)return;const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){voiceChatRef.current=false;setVoiceChat(false);setStatus('Голосовой ввод не поддерживается этим браузером. Открой приложение в Chrome на Android.');return}try{const r=new SR();recognition.current=r;r.lang='ru-RU';r.interimResults=false;r.maxAlternatives=1;r.onresult=e=>{const transcript=e.results?.[0]?.[0]?.transcript?.trim();if(transcript){voiceRequestRef.current=true;send(transcript,true)}};r.onerror=e=>{setListening(false);if(e?.error==='not-allowed'||e?.error==='service-not-allowed'){voiceChatRef.current=false;setVoiceChat(false);setStatus('Нет доступа к микрофону. Разреши его для сайта в настройках браузера.')}else setStatus('Проблема с распознаванием речи. Повторяю попытку…')};r.onend=()=>{recognition.current=null;setListening(false);if(voiceChatRef.current&&!voiceRequestRef.current){clearTimeout(voiceRestartTimer.current);voiceRestartTimer.current=setTimeout(()=>startListening(),600)}};r.start();setListening(true);setStatus('Слушаю тебя… Говори.')}catch(e){recognition.current=null;setListening(false);setStatus('Не удалось включить микрофон: '+(e?.message||String(e)).slice(0,120))}}
- function toggleVoiceChat(){if(voiceChatRef.current){voiceChatRef.current=false;voiceRequestRef.current=false;setVoiceChat(false);clearTimeout(voiceRestartTimer.current);recognition.current?.stop();recognition.current=null;stopSpeech();setListening(false);setStatus('Голосовой разговор завершён.');return}unlockAudio();voiceChatRef.current=true;setVoiceChat(true);setStatus('Включаю голосовой разговор…');startListening()}
+ function startListening(){
+  if(!voiceChatRef.current||recognition.current||voiceRequestRef.current)return;
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){voiceChatRef.current=false;voiceSessionRef.current++;setVoiceChat(false);setStatus('Голосовой ввод не поддерживается. Открой приложение в Chrome на Android.');return}
+  try{
+   const r=new SR();recognition.current=r;r.lang='ru-RU';r.continuous=false;r.interimResults=true;r.maxAlternatives=1;
+   r.onstart=()=>{setListening(true);setStatus('Слушаю тебя… Говори спокойно, я не тороплю.')};
+   r.onresult=e=>{
+    let transcript='';for(let i=e.resultIndex;i<e.results.length;i++){const part=e.results[i]?.[0]?.transcript||'';if(e.results[i].isFinal)transcript+=part}
+    transcript=transcript.trim();if(transcript&&transcript!==lastVoiceTranscriptRef.current){lastVoiceTranscriptRef.current=transcript;voiceRequestRef.current=true;try{r.stop()}catch{}send(transcript,true)}
+   };
+   r.onerror=e=>{
+    setListening(false);
+    if(e?.error==='not-allowed'||e?.error==='service-not-allowed'||e?.error==='audio-capture'){
+     voiceChatRef.current=false;voiceSessionRef.current++;setVoiceChat(false);setStatus(e.error==='audio-capture'?'Не найден микрофон. Проверь подключение микрофона.':'Нет доступа к микрофону. Разреши его для сайта в настройках браузера.');
+    }else if(e?.error==='network')setStatus('Служба распознавания временно недоступна. Пробую восстановить соединение…');
+    else if(e?.error==='no-speech')setStatus('Не услышал речь. Продолжаю слушать…');
+   };
+   r.onend=()=>{
+    if(recognition.current===r)recognition.current=null;setListening(false);
+    if(voiceChatRef.current&&!voiceRequestRef.current){clearTimeout(voiceRestartTimer.current);voiceRestartTimer.current=setTimeout(()=>startListening(),750)}
+   };
+   r.start();setStatus('Запускаю микрофон…');
+  }catch(e){recognition.current=null;setListening(false);setStatus('Не удалось включить микрофон: '+(e?.message||String(e)).slice(0,120));if(voiceChatRef.current){clearTimeout(voiceRestartTimer.current);voiceRestartTimer.current=setTimeout(()=>startListening(),1200)}}
+ }
+ function toggleVoiceChat(){
+  if(voiceChatRef.current){
+   voiceChatRef.current=false;voiceSessionRef.current++;voiceRequestRef.current=false;setVoiceChat(false);clearTimeout(voiceRestartTimer.current);
+   requestController.current?.abort();try{recognition.current?.stop()}catch{}recognition.current=null;stopSpeech();setListening(false);setBusy(false);setStatus('Голосовой разговор завершён.');return;
+  }
+  unlockAudio();voiceSessionRef.current++;lastVoiceTranscriptRef.current='';voiceChatRef.current=true;setVoiceChat(true);setStatus('Включаю голосовой разговор…');startListening();
+ }
+ useEffect(()=>()=>{voiceChatRef.current=false;voiceSessionRef.current++;clearTimeout(voiceRestartTimer.current);try{recognition.current?.stop()}catch{}window.speechSynthesis?.cancel();if(audioSourceRef.current){try{audioSourceRef.current.stop()}catch{}}},[]);
  function mic(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){setStatus('Голосовой ввод не поддерживается этим браузером');return}if(listening){recognition.current?.stop();setListening(false);return}const r=new SR();recognition.current=r;r.lang='ru-RU';r.interimResults=false;r.onresult=e=>send(e.results[0][0].transcript);r.onerror=()=>{setListening(false);setStatus('Не удалось распознать речь')};r.onend=()=>setListening(false);r.start();setListening(true);setStatus('Слушаю…')}
 
  const [diag,setDiag]=useState({running:false,checkedAt:'',items:[]});
