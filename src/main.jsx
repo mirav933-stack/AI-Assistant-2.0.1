@@ -6,7 +6,7 @@ import'./style.css';
 const MODEL='Qwen2.5-1.5B-Instruct-q4f16_1-MLC';
 const WELCOME={role:'assistant',content:'Привет! Я AI Assistant 2.0.1 — твой персональный помощник. Сначала попробую запустить ИИ на устройстве, а если не получится — подключу бесплатный облачный резерв.'};
 const MEMORY_KEY='ai-assistant-memory';
-function readMemory(){try{const x=JSON.parse(localStorage.getItem(MEMORY_KEY)||'{}');return{name:typeof x.name==='string'?x.name:'',facts:Array.isArray(x.facts)?x.facts.filter(v=>typeof v==='string').slice(0,30):[]}}catch{return{name:'',facts:[]}}}
+function readMemory(){try{const x=JSON.parse(localStorage.getItem(MEMORY_KEY)||'{}');let memory={name:typeof x.name==='string'?x.name:'',facts:Array.isArray(x.facts)?x.facts.filter(v=>typeof v==='string').slice(0,30):[]};const history=JSON.parse(localStorage.getItem('ai-assistant-history')||'[]');if(Array.isArray(history))for(const item of history)if(item?.role==='user'&&typeof item.content==='string')memory=learnFromMessage(memory,item.content);return memory}catch{return{name:'',facts:[]}}}
 function learnFromMessage(memory,message){
  const text=message.trim();
  const name=text.match(/(?:меня зовут|моё имя|мое имя)\s+([А-ЯЁA-Z][А-ЯЁа-яёA-Za-z-]{1,30})/i);
@@ -26,7 +26,7 @@ function App(){
  useEffect(()=>{end.current?.scrollIntoView({behavior:'smooth'});},[messages,busy]);
  useEffect(()=>{try{localStorage.setItem('ai-assistant-history',JSON.stringify(messages.slice(-80)))}catch{}},[messages]);
  useEffect(()=>{try{localStorage.setItem(MEMORY_KEY,JSON.stringify(memory))}catch{}},[memory]);
- useEffect(()=>{if(!('speechSynthesis'in window))return;const load=()=>{const all=window.speechSynthesis.getVoices().filter(v=>v.lang?.toLowerCase().startsWith('ru'));setVoices(all);if(!voiceName){const preferred=all.find(v=>/male|муж|dmitri|dmitry|pavel|yuri|ivan|boris|mikhail|sergey/i.test(v.name));if(preferred)setVoiceName(preferred.name)}};load();window.speechSynthesis.onvoiceschanged=load;return()=>{window.speechSynthesis.onvoiceschanged=null}},[voiceName]);
+ useEffect(()=>{if(!('speechSynthesis'in window))return;const load=()=>{const all=window.speechSynthesis.getVoices().filter(v=>v.lang?.toLowerCase().startsWith('ru'));setVoices(all);if(!voiceName){const preferred=all.find(v=>/male|муж|dmitri|dmitry|pavel|yuri|ivan|boris|mikhail|sergey/i.test(v.name));setVoiceName(preferred?.name||all[0]?.name||'')}};load();window.speechSynthesis.onvoiceschanged=load;return()=>{window.speechSynthesis.onvoiceschanged=null}},[voiceName]);
  function clearChat(){setMessages([WELCOME]);window.speechSynthesis?.cancel();setStatus('История диалога очищена. Память сохранена.');}
  function clearMemory(){setMemory({name:'',facts:[]});setStatus('Сохранённая память очищена.');}
  function speak(text){if(!voice||!('speechSynthesis'in window))return;window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ru-RU';u.rate=.92;u.pitch=.9;const selected=voices.find(v=>v.name===voiceName)||voices[0];if(selected)u.voice=selected;window.speechSynthesis.speak(u);}
