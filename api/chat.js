@@ -3,12 +3,16 @@ export default async function handler(req,res){
   res.setHeader('Allow','POST');
   return res.status(405).json({error:'Разрешён только POST-запрос.'});
  }
- const body=typeof req.body==='string'?JSON.parse(req.body):req.body;
+ let body=req.body;
+ try{if(typeof body==='string')body=JSON.parse(body);}
+ catch{return res.status(400).json({error:'Некорректный формат запроса.'});}
  const messages=Array.isArray(body?.messages)
-  ?body.messages.filter(m=>['user','assistant'].includes(m?.role)&&typeof m?.content==='string').slice(-16)
+  ?body.messages.filter(m=>['user','assistant'].includes(m?.role)&&typeof m?.content==='string').slice(-12)
   :[];
  if(!messages.length)return res.status(400).json({error:'Нет сообщений для отправки.'});
- if(messages.some(m=>m.content.length>12000))return res.status(413).json({error:'Сообщение слишком длинное. Сократи его и попробуй снова.'});
+ if(messages.some(m=>m.content.length>12000))return res.status(413).json({error:'Одно из сообщений слишком длинное. Сократи его и попробуй снова.'});
+ const totalLength=messages.reduce((sum,m)=>sum+m.content.length,0);
+ if(totalLength>30000)return res.status(413).json({error:'История диалога слишком большая. Начни новый разговор.'});
  const controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),45000);
  try{
