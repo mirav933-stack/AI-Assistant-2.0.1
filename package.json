@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@mlc-ai/web-llm": "^0.2.89",
     "@vitejs/plugin-react": "latest",
     "vite": "latest",
     "react": "latest",
