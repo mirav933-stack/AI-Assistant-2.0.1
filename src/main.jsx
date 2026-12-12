@@ -25,8 +25,8 @@ function App(){
  const[comfyUrl,setComfyUrl]=useState(()=>{try{return localStorage.getItem('ai-comfy-url')||''}catch{return''}});
  const[comfyWorkflow,setComfyWorkflow]=useState(()=>{try{return localStorage.getItem('ai-comfy-workflow')||''}catch{return''}});
  const[comfyToken,setComfyToken]=useState(''),[comfyNegative,setComfyNegative]=useState(''),[comfyBusy,setComfyBusy]=useState(false),[comfyStatus,setComfyStatus]=useState('Не подключено'),[comfyResult,setComfyResult]=useState(null);
- const[comfyImage,setComfyImage]=useState(null);
- const comfyImageRef=useRef(null),comfyAbortRef=useRef(null);
+ const[comfyImage,setComfyImage]=useState(null),[importedVideo,setImportedVideo]=useState(null);
+ const comfyImageRef=useRef(null),comfyAbortRef=useRef(null),videoImportRef=useRef(null);
 
  const[memoryDraft,setMemoryDraft]=useState('');
  const[voiceChat,setVoiceChat]=useState(false),[speaking,setSpeaking]=useState(false),[liveApiKey,setLiveApiKey]=useState(''),[liveConnecting,setLiveConnecting]=useState(false),[liveConnected,setLiveConnected]=useState(false);
@@ -38,6 +38,7 @@ function App(){
  useEffect(()=>{try{localStorage.setItem(MEMORY_KEY,JSON.stringify(memory))}catch{setStatus('Не удалось сохранить память: возможно, хранилище браузера заполнено.')}},[memory]);
  useEffect(()=>{try{localStorage.setItem(SETTINGS_KEY,JSON.stringify({voice,voiceName,neuralVoice}))}catch{}},[voice,voiceName,neuralVoice]);
  useEffect(()=>{try{localStorage.setItem('ai-comfy-url',comfyUrl);localStorage.setItem('ai-comfy-workflow',comfyWorkflow)}catch{}},[comfyUrl,comfyWorkflow]);
+ useEffect(()=>()=>{if(importedVideo?.url)URL.revokeObjectURL(importedVideo.url)},[importedVideo]);
 
  useEffect(()=>{if(!('speechSynthesis'in window))return;let initialized=false;const load=()=>{const all=window.speechSynthesis.getVoices().filter(v=>v.lang?.toLowerCase().startsWith('ru'));setVoices(all);if(!initialized&&all.length){initialized=true;const preferred=all.find(v=>/male|муж|dmitri|dmitry|dmitriy|pavel|yuri|yuriy|ivan|boris|mikhail|sergey|alexander|александр|дмитри|иван|павел|сергей|михаил/i.test(v.name));const saved=all.find(v=>v.name===voiceName);setVoiceName(saved?.name||preferred?.name||all[0].name);if(!saved&&!preferred)setStatus('На устройстве не найден явно мужской русский голос. Можно выбрать доступный голос или установить мужской голос в настройках Android.')}};load();window.speechSynthesis.onvoiceschanged=load;return()=>{window.speechSynthesis.onvoiceschanged=null}},[]);
  function clearChat(){setMessages([WELCOME]);stopSpeech();setStatus('История диалога очищена. Память сохранена.');}
@@ -396,6 +397,7 @@ function App(){
    <small>Подготовка: установи ComfyUI с Wan 2.2 или LTX Video на GPU-машине; включи API и CORS для домена этого приложения (например, --enable-cors-header https://aiassistant201.vercel.app). Экспортируй workflow через Save (API Format). Замени текст позитивного промпта маркером {{PROMPT}}, поле negative prompt — {{NEGATIVE_PROMPT}}, а имя файла в LoadImage — {{IMAGE_FILENAME}}. Для S2V добавь в граф загрузчик аудио и укажи имя аудиофайла вручную через сам ComfyUI. API-токен не сохраняется. Не публикуй открытый GPU endpoint без защиты.</small>
   </details>
   <div className="video-provider-list">
+   <div className="video-provider"><b>Бесплатный GPU · Kaggle Notebooks</b><p>Kaggle выдаёт временную GPU-сессию для экспериментов, а не постоянный API-сервер. Доступность ускорителя и недельная квота меняются. После генерации скачай MP4 из Kaggle и загрузи его сюда — AI Assistant покажет готовый ролик.</p><a className="video-open secondary" href="https://www.kaggle.com/code" target="_blank" rel="noreferrer">Открыть Kaggle Notebooks ↗</a><button type="button" className="video-open secondary" onClick={()=>videoImportRef.current?.click()}>Загрузить готовый ролик из Kaggle</button><input ref={videoImportRef} type="file" accept="video/mp4,video/webm,video/quicktime" hidden onChange={e=>{const file=e.target.files?.[0];if(file)setImportedVideo({url:URL.createObjectURL(file),name:file.name});e.target.value=''}}/>{importedVideo&&<div className="comfy-results"><div><video controls playsInline src={importedVideo.url}/><a href={importedVideo.url} download={importedVideo.name}>Скачать / сохранить {importedVideo.name}</a></div></div>}</div>
    <div className="video-provider"><b>1. MiniMax H3 · видео со встроенным звуком</b><p>Текст/фото → ролик с синхронным звуком. Бесплатная публичная GPU-демонстрация, очередь может быть занята.</p><a className="video-open" href="https://wan2.video/minimax-h3" target="_blank" rel="noreferrer">Открыть H3 · видео + звук ↗</a></div>
    <div className="video-provider"><b>2. Wan 2.2 S2V · оживить фото под голос</b><p>Загрузи портрет и готовую аудиодорожку MP3/WAV/M4A. Доступно 480p и 720p; длина ролика зависит от аудио.</p><a className="video-open" href="https://wan2.video/wan2.2-s2v" target="_blank" rel="noreferrer">Открыть S2V · фото + аудио · 720p ↗</a></div>
    <div className="video-provider"><b>3. OmniVoice · сделать голосовую дорожку</b><p>Создай аудио из текста или настрой голос. После скачивания аудио используй его в Wan S2V.</p><a className="video-open secondary" href="https://wan2.video/omnivoice" target="_blank" rel="noreferrer">Открыть бесплатный TTS ↗</a></div>
