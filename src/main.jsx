@@ -25,7 +25,7 @@ function App(){
   const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history})});
   const data=await response.json().catch(()=>({}));
   if(!response.ok){
-   if(response.status===503)throw new Error('Локальный ИИ не запустился на этом телефоне, а облачный резерв ещё не настроен. Владельцу нужно добавить OPENAI_API_KEY в Vercel → Settings → Environment Variables и затем Redeploy. Не вставляй секретный ключ в чат или публичный код.');
+   if(response.status===503)throw new Error('Локальный ИИ не запустился на этом телефоне, а бесплатный облачный резерв ещё не настроен. Нужно добавить OPENROUTER_API_KEY в Vercel → Settings → Environment Variables и затем Redeploy. Не вставляй секретный ключ в чат или публичный код.');
    throw new Error(data.error||'Облачный ИИ временно недоступен.');
   }
   return data.reply||'Облачный ИИ вернул пустой ответ.';
