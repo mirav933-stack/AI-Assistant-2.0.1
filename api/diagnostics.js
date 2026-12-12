@@ -3,7 +3,7 @@ export default async function handler(req,res){
  if(req.method!=='POST'){res.setHeader('Allow','POST');return res.status(405).json({error:'Разрешён только POST-запрос.'});}
  const checks=[
   {name:'BlockRun',url:'https://blockrun.ai/api/v1/chat/completions',model:'nvidia/nemotron-3.5-lightning'},
-  {name:'Pollinations',url:'https://gen.pollinations.ai/v1/chat/completions',model:'openai/gpt-5.4-nano'}
+  {name:'Pollinations',url:'https://text.pollinations.ai/openai',model:'openai-fast'}
  ];
  const results=[];
  for(const p of checks){
