@@ -1,5 +1,9 @@
 # Kaggle GPU path for Wan 2.2
 
+## Быстрая проверка оборудования
+
+Перед загрузкой тяжёлых моделей импортируй в Kaggle готовый [диагностический ноутбук](../notebooks/kaggle_gpu_diagnostics.ipynb). Он проверяет тип GPU, объём VRAM, доступность CUDA и свободное место, затем сохраняет `ai-assistant-gpu-report.json`. Ноутбук не скачивает модели и не запускает генерацию.
+
 This is an experimental, free-quota path for producing a video and importing the MP4 into AI Assistant 2.0.1. Kaggle is a notebook runtime, not a permanent GPU API endpoint. A notebook session can stop; generated files should be downloaded before the session ends.
 
 ## Current limits
