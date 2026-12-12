@@ -273,7 +273,7 @@ function App(){
     },
     onDisconnected:message=>{liveVoiceRef.current=null;setLiveConnected(false);setSpeaking(false);setStatus(message)},
     onError:message=>{setLiveConnected(false);setSpeaking(false);setStatus(message)}
-   },JSON.stringify({name:memory.name,facts:memory.facts}));
+   },JSON.stringify({memory:{name:memory.name,facts:memory.facts},recentConversation:messages.filter(m=>m?.role==='user'||m?.role==='assistant').slice(-6).map(m=>({role:m.role,content:String(m.content||'').slice(0,800)}))}));
    if(liveVoiceRef.current){session.stop();return}
    liveVoiceRef.current=session;setLiveConnected(true);setStatus('Живой разговор подключён. Говори — я слушаю.');
   }catch(e){setLiveConnected(false);setStatus('Не удалось запустить Gemini Live: '+(e?.message||String(e)).slice(0,220))}
