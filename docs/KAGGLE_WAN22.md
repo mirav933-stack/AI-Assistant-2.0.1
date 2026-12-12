@@ -6,6 +6,10 @@
 
 This is an experimental, free-quota path for producing a video and importing the MP4 into AI Assistant 2.0.1. Kaggle is a notebook runtime, not a permanent GPU API endpoint. A notebook session can stop; generated files should be downloaded before the session ends.
 
+## Важное замечание о стороннем примере
+
+Репозиторий [szchengmi/kaggle-wan22-t2v](https://github.com/szchengmi/kaggle-wan22-t2v) — исследовательская находка, а не проверенный способ подключения. При проверке его текущего `generate_15s.py` обнаружено, что он отправляет в ComfyUI `/prompt` граф с `widgets_values` и массивом `links` (формат интерфейса), тогда как API endpoint ожидает API-format workflow с `inputs`. Поэтому этот скрипт нельзя считать рабочим импортируемым workflow для AI Assistant 2.0.1 без исправления и теста. Не запускай его вслепую и не загружай в него секреты.
+
 ## Current limits
 
 - Kaggle documents a weekly GPU quota of 30 hours, sometimes more when capacity allows. The exact accelerator and available quota are shown in the user's Kaggle account and may vary.
