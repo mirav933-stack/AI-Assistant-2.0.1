@@ -59,9 +59,9 @@ function App(){
     if(!active()){done();return}
     setStatus('Готовлю первую фразу нейросетевого голоса…');
     if(!ttsSessionRef.current||ttsSessionRef.current.voiceId!==neuralVoice){
-     ttsSessionRef.current={voiceId:neuralVoice,session:new tts.TtsSession({voiceId:neuralVoice,allowLocalModels:true,fallbackStrategy:'auto',progress:p=>{if(p?.total)setStatus('Загружаю голос: '+Math.round(p.loaded/p.total*100)+'%')}})
+     ttsSessionRef.current={voiceId:neuralVoice,session:new tts.TtsSession({voiceId:neuralVoice,allowLocalModels:true,fallbackStrategy:'auto',progress:p=>{if(p?.total)setStatus('Загружаю голос: '+Math.round(p.loaded/p.total*100)+'%')}})}
     }
-    const parts=String(text).replace(/\\s+/g,' ').match(/[^.!?…]+[.!?…]*/g)||[String(text)];
+    const parts=String(text).replace(/\s+/g,' ').match(/[^.!?…]+[.!?…]*/g)||[String(text)];
     const chunks=[];let chunk='';
     for(const part of parts){const next=(chunk+' '+part).trim();if(next.length>220&&chunk){chunks.push(chunk);chunk=part.trim()}else chunk=next}
     if(chunk)chunks.push(chunk);
