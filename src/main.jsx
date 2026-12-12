@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import{createRoot}from'react-dom/client';
 import'./style.css';
 
-const WELCOME={role:'assistant',content:'Привет! Я AI Assistant 2.0.1 — твой персональный помощник. Сначала отвечаю через бесплатный облачный ИИ, а локальную модель использую как резерв.'};
+const WELCOME={role:'assistant',content:'Привет! Я AI Assistant 2.0.1 — твой персональный помощник. Отвечаю через бесплатный облачный ИИ без тяжёлой локальной модели на телефоне.'};
 const MEMORY_KEY='ai-assistant-memory';
 const SETTINGS_KEY='ai-assistant-settings';
 function readSettings(){try{return JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}')}catch{return{}}}
