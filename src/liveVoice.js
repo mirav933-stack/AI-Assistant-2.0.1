@@ -110,13 +110,13 @@ export async function startGeminiLiveVoice(apiKey,handlers={},userContext=''){
       }
      }
      if(message.goAway)emit('onStatus','Сервер скоро закроет сессию. Заверши разговор и подключись снова.');
-     if(message.error)fail(message.error.message||'Gemini Live вернул ошибку.');
+     if(message.error){const messageText=message.error.message||'Gemini Live вернул ошибку.';if(!ready){clearTimeout(timeout);reject(new Error(messageText))}else fail(messageText)}
     }catch(error){console.warn('Gemini Live message parse failed:',error)}
    };
-   socket.onerror=()=>{clearTimeout(timeout);reject(new Error('Ошибка WebSocket-соединения с Gemini Live.'))};
+   socket.onerror=()=>{const error=new Error('Ошибка WebSocket-соединения с Gemini Live.');if(!ready){clearTimeout(timeout);reject(error)}else fail(error.message)};
    socket.onclose=e=>{
     clearTimeout(timeout);
-    if(!closed){const message='Потоковый канал закрыт'+(e.reason?': '+e.reason:'')+'.';emit('onDisconnected',message);cleanup()}
+    if(!closed){const message='Потоковый канал закрыт'+(e.reason?': '+e.reason:'')+'.';if(!ready)reject(new Error(message));else emit('onDisconnected',message);cleanup()}
    };
   });
   return {stop:cleanup,model:MODEL};
