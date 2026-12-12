@@ -26,7 +26,7 @@ function App(){
  const[comfyWorkflow,setComfyWorkflow]=useState(()=>{try{return localStorage.getItem('ai-comfy-workflow')||''}catch{return''}});
  const[comfyToken,setComfyToken]=useState(''),[comfyNegative,setComfyNegative]=useState(''),[comfyBusy,setComfyBusy]=useState(false),[comfyStatus,setComfyStatus]=useState('Не подключено'),[comfyResult,setComfyResult]=useState(null);
  const[comfyImage,setComfyImage]=useState(null),[importedVideo,setImportedVideo]=useState(null),[gpuReport,setGpuReport]=useState(null);
- const comfyImageRef=useRef(null),comfyAbortRef=useRef(null),videoImportRef=useRef(null),gpuReportRef=useRef(null);
+ const comfyImageRef=useRef(null),comfyWorkflowFileRef=useRef(null),comfyAbortRef=useRef(null),videoImportRef=useRef(null),gpuReportRef=useRef(null);
 
  const[memoryDraft,setMemoryDraft]=useState('');
  const[voiceChat,setVoiceChat]=useState(false),[speaking,setSpeaking]=useState(false),[liveApiKey,setLiveApiKey]=useState(''),[liveConnecting,setLiveConnecting]=useState(false),[liveConnected,setLiveConnected]=useState(false);
@@ -39,6 +39,7 @@ function App(){
  useEffect(()=>{try{localStorage.setItem(SETTINGS_KEY,JSON.stringify({voice,voiceName,neuralVoice}))}catch{}},[voice,voiceName,neuralVoice]);
  useEffect(()=>{try{localStorage.setItem('ai-comfy-url',comfyUrl);localStorage.setItem('ai-comfy-workflow',comfyWorkflow)}catch{}},[comfyUrl,comfyWorkflow]);
  useEffect(()=>()=>{if(importedVideo?.url)URL.revokeObjectURL(importedVideo.url)},[importedVideo]);
+ useEffect(()=>()=>{for(const item of comfyResult?.media||[])if(item.objectUrl)URL.revokeObjectURL(item.objectUrl)},[comfyResult]);
 
  useEffect(()=>{if(!('speechSynthesis'in window))return;let initialized=false;const load=()=>{const all=window.speechSynthesis.getVoices().filter(v=>v.lang?.toLowerCase().startsWith('ru'));setVoices(all);if(!initialized&&all.length){initialized=true;const preferred=all.find(v=>/male|муж|dmitri|dmitry|dmitriy|pavel|yuri|yuriy|ivan|boris|mikhail|sergey|alexander|александр|дмитри|иван|павел|сергей|михаил/i.test(v.name));const saved=all.find(v=>v.name===voiceName);setVoiceName(saved?.name||preferred?.name||all[0].name);if(!saved&&!preferred)setStatus('На устройстве не найден явно мужской русский голос. Можно выбрать доступный голос или установить мужской голос в настройках Android.')}};load();window.speechSynthesis.onvoiceschanged=load;return()=>{window.speechSynthesis.onvoiceschanged=null}},[]);
  function clearChat(){setMessages([WELCOME]);stopSpeech();setStatus('История диалога очищена. Память сохранена.');}
@@ -311,6 +312,7 @@ function App(){
  function comfyBase(){const raw=comfyUrl.trim().replace(/\/$/,'');if(!raw)throw new Error('Введи HTTPS-адрес ComfyUI API.');const u=new URL(raw);if(u.protocol!=='https:'&&u.hostname!=='localhost'&&u.hostname!=='127.0.0.1')throw new Error('Для удалённого сервера нужен HTTPS.');return raw}
  function replaceComfyTokens(value,vars){if(typeof value==='string')return Object.entries(vars).reduce((s,[k,v])=>s.split('{{'+k+'}}').join(v??''),value);if(Array.isArray(value))return value.map(v=>replaceComfyTokens(v,vars));if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,replaceComfyTokens(v,vars)]));return value}
  async function comfyHeaders(){return comfyToken.trim()?{Authorization:'Bearer '+comfyToken.trim()}:{ }}
+ async function importComfyWorkflow(file){if(!file)return;try{if(file.size>2*1024*1024)throw new Error('Workflow слишком большой: максимум 2 МБ.');const raw=await file.text();const parsed=JSON.parse(raw);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||!Object.keys(parsed).length)throw new Error('Файл не похож на API workflow ComfyUI.');if(!JSON.stringify(parsed).includes('{{PROMPT}}'))throw new Error('В workflow не найден маркер {{PROMPT}}. Добавь его в positive prompt.');setComfyWorkflow(JSON.stringify(parsed,null,2));setComfyStatus('Workflow загружен и проверен · '+Object.keys(parsed).length+' узлов');}catch(e){setComfyStatus('Workflow не загружен: '+(e.message||'ошибка чтения'));}finally{if(comfyWorkflowFileRef.current)comfyWorkflowFileRef.current.value=''}}
  async function testComfy(){try{const base=comfyBase();setComfyStatus('Проверяю сервер…');const res=await fetch(base+'/system_stats',{headers:await comfyHeaders()});if(!res.ok)throw new Error('HTTP '+res.status);const data=await res.json();setComfyStatus('Подключено · ComfyUI отвечает'+(data.system?.comfyui_version?' · '+data.system.comfyui_version:''));}catch(e){setComfyStatus('Нет соединения: '+(e.message||'проверь адрес, HTTPS и CORS'));}}
  async function startComfyGeneration(){
   if(comfyBusy)return;
@@ -388,6 +390,7 @@ function App(){
    <div className="comfy-actions"><button type="button" onClick={testComfy}>Проверить подключение</button><input type="password" autoComplete="off" value={comfyToken} onChange={e=>setComfyToken(e.target.value)} placeholder="Bearer token (если требуется)"/></div>
    <label className="video-label">Negative prompt (необязательно)</label><textarea className="video-prompt video-script" value={comfyNegative} onChange={e=>setComfyNegative(e.target.value)} placeholder="Что исключить из кадра…"/>
    <label className="video-label">ComfyUI API workflow JSON</label>
+   <div className="comfy-actions"><button type="button" onClick={()=>comfyWorkflowFileRef.current?.click()}>Загрузить workflow JSON</button><input ref={comfyWorkflowFileRef} type="file" accept="application/json,.json" hidden onChange={e=>importComfyWorkflow(e.target.files?.[0])}/><span>{comfyWorkflow?'Workflow готов':'Файл не выбран'}</span></div>
    <textarea className="video-prompt comfy-workflow" value={comfyWorkflow} onChange={e=>setComfyWorkflow(e.target.value)} placeholder={'Вставь JSON из ComfyUI → Save (API Format). В positive prompt добавь {{PROMPT}}; для LoadImage используй {{IMAGE_FILENAME}}; при необходимости добавь {{NEGATIVE_PROMPT}}.'}/>
    <div className="comfy-actions"><button type="button" onClick={()=>comfyImageRef.current?.click()}>Выбрать фото (необязательно)</button><input ref={comfyImageRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setComfyImage(e.target.files?.[0]||null)}/></div>
    {comfyImage&&<small>Фото: {comfyImage.name}</small>}
