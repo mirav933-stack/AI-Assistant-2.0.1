@@ -399,6 +399,7 @@ function App(){
   <details className="comfy-panel">
    <summary>⚙️ Подключить собственный GPU через ComfyUI · реальная генерация</summary>
    <p>Это подключение к настоящему ComfyUI API. Модель запускается на твоём GPU или арендованном GPU-сервере; Vercel не выполняет генерацию видео.</p>
+   <div className="comfy-actions"><a href="https://github.com/Comfy-Org/workflow_templates/blob/main/templates/video_hunyuan_video_1.5_720p_t2v.json" target="_blank" rel="noreferrer">Шаблон Hunyuan T2V ↗</a><a href="https://github.com/Comfy-Org/workflow_templates/blob/main/templates/video_hunyuan_video_1.5_720p_i2v.json" target="_blank" rel="noreferrer">Шаблон Hunyuan I2V ↗</a><a href="https://huggingface.co/Comfy-Org/HunyuanVideo_1.5_repackaged" target="_blank" rel="noreferrer">Веса модели ↗</a></div>
    <label className="video-label">HTTPS-адрес ComfyUI API</label>
    <input className="comfy-input" value={comfyUrl} onChange={e=>setComfyUrl(e.target.value)} placeholder="https://твой-gpu-сервер:8188"/>
    <div className="comfy-actions"><button type="button" onClick={testComfy}>Проверить подключение</button><input type="password" autoComplete="off" value={comfyToken} onChange={e=>setComfyToken(e.target.value)} placeholder="Bearer token (если требуется)"/></div>
