@@ -6,10 +6,12 @@ import'./style.css';
 const MODEL='Qwen2.5-1.5B-Instruct-q4f16_1-MLC';
 const WELCOME={role:'assistant',content:'Привет! Я AI Assistant 2.0.1 — твой персональный помощник. Сначала попробую запустить ИИ на устройстве, а если не получится — подключу бесплатный облачный резерв.'};
 const MEMORY_KEY='ai-assistant-memory';
+const SETTINGS_KEY='ai-assistant-settings';
+function readSettings(){try{return JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}')}catch{return{}}}
 function readMemory(){try{const x=JSON.parse(localStorage.getItem(MEMORY_KEY)||'{}');let memory={name:typeof x.name==='string'?x.name:'',facts:Array.isArray(x.facts)?x.facts.filter(v=>typeof v==='string').slice(0,30):[]};const history=JSON.parse(localStorage.getItem('ai-assistant-history')||'[]');if(Array.isArray(history))for(const item of history)if(item?.role==='user'&&typeof item.content==='string')memory=learnFromMessage(memory,item.content);return memory}catch{return{name:'',facts:[]}}}
 function learnFromMessage(memory,message){
  const text=message.trim();
- const name=text.match(/(?:меня зовут|моё имя|мое имя)\s+([А-ЯЁA-Z][А-ЯЁа-яёA-Za-z-]{1,30})/i);
+ const name=text.match(/(?:меня зовут|моё имя|мое имя)\s+([А-ЯЁа-яёA-Za-z][А-ЯЁа-яёA-Za-z-]{1,30})/i);
  if(name)return{...memory,name:name[1]};
  const fact=text.match(/(?:запомни(?:,)? что|сохрани в памяти(?:,)? что)\s+(.+)/i);
  if(fact){const value=fact[1].trim().slice(0,240);if(value&&!memory.facts.includes(value))return{...memory,facts:[...memory.facts,value].slice(-30)}}
@@ -20,15 +22,19 @@ function systemPrompt(memory){return 'Ты — AI Assistant 2.0.1, мужчин�
 function App(){
  const[messages,setMessages]=useState(()=>{try{const saved=JSON.parse(localStorage.getItem('ai-assistant-history')||'null');return Array.isArray(saved)&&saved.length?saved:[WELCOME]}catch{return[WELCOME]}});
  const[memory,setMemory]=useState(readMemory);
- const[input,setInput]=useState(''),[busy,setBusy]=useState(false),[listening,setListening]=useState(false),[voice,setVoice]=useState(true),[status,setStatus]=useState('Проверяю доступность локальной модели');
- const[voices,setVoices]=useState([]),[voiceName,setVoiceName]=useState('');
- const end=useRef(null),recognition=useRef(null),engine=useRef(null),localFailed=useRef(false);
+ const savedSettings=readSettings();
+ const[input,setInput]=useState(''),[busy,setBusy]=useState(false),[listening,setListening]=useState(false),[voice,setVoice]=useState(savedSettings.voice!==false),[status,setStatus]=useState('Проверяю доступность локальной модели');
+ const[voices,setVoices]=useState([]),[voiceName,setVoiceName]=useState(typeof savedSettings.voiceName==='string'?savedSettings.voiceName:'');
+ const end=useRef(null),recognition=useRef(null),engine=useRef(null),localFailed=useRef(false),memoryFile=useRef(null);
  useEffect(()=>{end.current?.scrollIntoView({behavior:'smooth'});},[messages,busy]);
  useEffect(()=>{try{localStorage.setItem('ai-assistant-history',JSON.stringify(messages.slice(-80)))}catch{}},[messages]);
- useEffect(()=>{try{localStorage.setItem(MEMORY_KEY,JSON.stringify(memory))}catch{}},[memory]);
+ useEffect(()=>{try{localStorage.setItem(MEMORY_KEY,JSON.stringify(memory))}catch{setStatus('Не удалось сохранить память: возможно, хранилище браузера заполнено.')}},[memory]);
+ useEffect(()=>{try{localStorage.setItem(SETTINGS_KEY,JSON.stringify({voice,voiceName}))}catch{}},[voice,voiceName]);
  useEffect(()=>{if(!('speechSynthesis'in window))return;const load=()=>{const all=window.speechSynthesis.getVoices().filter(v=>v.lang?.toLowerCase().startsWith('ru'));setVoices(all);if(!voiceName){const preferred=all.find(v=>/male|муж|dmitri|dmitry|pavel|yuri|ivan|boris|mikhail|sergey/i.test(v.name));setVoiceName(preferred?.name||all[0]?.name||'')}};load();window.speechSynthesis.onvoiceschanged=load;return()=>{window.speechSynthesis.onvoiceschanged=null}},[voiceName]);
  function clearChat(){setMessages([WELCOME]);window.speechSynthesis?.cancel();setStatus('История диалога очищена. Память сохранена.');}
  function clearMemory(){setMemory({name:'',facts:[]});setStatus('Сохранённая память очищена.');}
+ function exportMemory(){const payload={format:'ai-assistant-memory',version:1,exportedAt:new Date().toISOString(),memory};const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='ai-assistant-memory-backup.json';a.click();URL.revokeObjectURL(url);setStatus('Резервная копия памяти подготовлена.');}
+ async function importMemory(file){if(!file)return;try{const payload=JSON.parse(await file.text());const data=payload?.format==='ai-assistant-memory'?payload.memory:payload;if(!data||typeof data!=='object'||(typeof data.name!=='string'&&!Array.isArray(data.facts)))throw new Error('Файл не похож на резервную копию памяти AI Assistant.');const restored={name:typeof data.name==='string'?data.name.slice(0,60):'',facts:Array.isArray(data.facts)?data.facts.filter(x=>typeof x==='string').map(x=>x.trim().slice(0,240)).filter(Boolean).slice(-30):[]};setMemory(restored);setStatus('Память успешно восстановлена из резервной копии.')}catch(e){setStatus(e.message||'Не удалось прочитать файл резервной копии.')}finally{if(memoryFile.current)memoryFile.current.value=''}}
  function speak(text){if(!voice||!('speechSynthesis'in window))return;window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ru-RU';u.rate=.92;u.pitch=.9;const selected=voices.find(v=>v.name===voiceName)||voices[0];if(selected)u.voice=selected;window.speechSynthesis.speak(u);}
  async function getEngine(){if(engine.current)return engine.current;if(localFailed.current)throw new Error('Локальная модель ранее завершилась с ошибкой.');if(!('gpu'in navigator))throw new Error('Браузер не поддерживает WebGPU.');setStatus('Загружаю локальную ИИ-модель. При первом запуске потребуется загрузка больших файлов…');try{const instance=await CreateMLCEngine(MODEL,{initProgressCallback:p=>setStatus(p.text||'Загрузка локальной модели…')});engine.current=instance;setStatus('Локальный ИИ готов');return instance}catch(e){localFailed.current=true;throw e}}
  async function cloudReply(history,currentMemory){setStatus('Пробую подключиться к облачному ИИ…');const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history,memory:currentMemory})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Бесплатный облачный ИИ временно недоступен. Попробуй ещё раз чуть позже.');return data.reply||'Облачный ИИ вернул пустой ответ.'}
@@ -40,10 +46,10 @@ function App(){
  const remembered=memory.name||memory.facts.length;
  return <main className="shell"><header><div className="logo">AI</div><div><h1>AI Assistant <span>2.0.1</span></h1><p>Персональный помощник</p></div><div className="live"><i/> готов</div><button type="button" className="clear" onClick={clearChat} title="Очистить историю диалога">Очистить чат</button></header>
  <section className="hero"><div className="orb">✦</div><div><h2>Чем займёмся сегодня?</h2><p>Локальный ИИ и бесплатный облачный резерв.</p></div></section>
- <section className="memory"><div><b>Память помощника</b><p>{memory.name?'Имя: '+memory.name+'. ':''}{memory.facts.length?('Фактов: '+memory.facts.length):(!memory.name?'Пока нет сохранённых фактов.':'')}</p></div><button type="button" onClick={clearMemory} disabled={!remembered}>Очистить память</button></section>
+ <section className="memory"><div><b>Память помощника</b><p>{memory.name?'Имя: '+memory.name+'. ':''}{memory.facts.length?('Фактов: '+memory.facts.length):(!memory.name?'Пока нет сохранённых фактов.':'')}</p></div><div className="memory-actions"><button type="button" onClick={exportMemory} disabled={!remembered}>Скачать копию</button><button type="button" onClick={()=>memoryFile.current?.click()}>Восстановить</button><button type="button" onClick={clearMemory} disabled={!remembered}>Очистить</button><input ref={memoryFile} type="file" accept="application/json,.json" hidden onChange={e=>importMemory(e.target.files?.[0])}/></div></section>
  <section className="chat">{messages.map((m,i)=><article key={i} className={'msg '+m.role}><b>{m.role==='user'?'Ты':'AI Assistant'}</b><p>{m.content}</p></article>)}{busy&&<article className="msg assistant"><b>AI Assistant</b><p className="dots">{status}</p></article>}<div ref={end}/></section>
  <form onSubmit={e=>{e.preventDefault();send()}}><button type="button" className={'mic '+(listening?'active':'')} onClick={mic} aria-label="Голосовой ввод">🎙</button><input value={input} onChange={e=>setInput(e.target.value)} placeholder="Напиши сообщение…" disabled={busy}/><button className="send" disabled={busy||!input.trim()}>Отправить ↗</button></form>
  <footer><span>{status}</span><div className="voice-controls"><label><input type="checkbox" checked={voice} onChange={e=>{setVoice(e.target.checked);window.speechSynthesis?.cancel()}}/> Голос</label>{voices.length>0&&<select aria-label="Русский голос" value={voiceName} onChange={e=>setVoiceName(e.target.value)}>{voices.map(v=><option key={v.name} value={v.name}>{v.name}</option>)}</select>}</div></footer>
- <small className="note">История и память хранятся в этом браузере на устройстве. Память добавляется по фразам «Меня зовут…» и «Запомни, что…». Для ответа сохранённая память передаётся облачному ИИ вместе с сообщениями. Не отправляй пароли и личные документы. Голоса зависят от устройства.</small></main>
+ <small className="note">История и память хранятся в этом браузере на устройстве. Память добавляется по фразам «Меня зовут…» и «Запомни, что…». Её можно скачать в резервный JSON-файл и восстановить на другом устройстве. Для ответа сохранённая память передаётся облачному ИИ вместе с сообщениями. Не отправляй пароли и личные документы. Голоса зависят от устройства.</small></main>
 }
 createRoot(document.getElementById('root')).render(<App/>);
