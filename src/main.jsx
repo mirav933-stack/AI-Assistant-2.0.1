@@ -320,13 +320,15 @@ function App(){
   try{
    base=comfyBase();
    if(!comfyWorkflow.trim())throw new Error('Сначала загрузи API workflow JSON из ComfyUI (Save API Format).');
-   if(videoMode==='image'&&!comfyImage)throw new Error('Для режима «Фото + голос → видео» сначала выбери исходное фото.');
+   if(videoMode==='image'&&!comfyImage)throw new Error('Для режима «Фото → видео» сначала выбери исходное фото.');
    if(comfyImage&&(!['image/png','image/jpeg','image/webp'].includes(comfyImage.type)||comfyImage.size>20*1024*1024))throw new Error('Фото должно быть PNG/JPG/WEBP и не больше 20 МБ.');
    let workflow=JSON.parse(comfyWorkflow);
    if(!workflow||typeof workflow!=='object'||Array.isArray(workflow)||!Object.keys(workflow).length)throw new Error('Workflow должен быть непустым JSON-объектом ComfyUI API.');
    const workflowText=JSON.stringify(workflow);
    if(!workflowText.includes('{{PROMPT}}'))throw new Error('В workflow не найден {{PROMPT}}. Добавь этот маркер в поле positive prompt.');
-   if(comfyImage&&videoMode==='text')setVideoNotice('Загруженное фото будет передано в workflow как IMAGE_FILENAME. Для режима фото проверь, что workflow содержит LoadImage.');
+   if(videoMode==='image'&&!workflowText.includes('{{IMAGE_FILENAME}}'))throw new Error('Для режима фото добавь {{IMAGE_FILENAME}} в поле LoadImage workflow.');
+   if(videoNarration.trim()&&!workflowText.includes('{{NARRATION}}'))throw new Error('В workflow не найден {{NARRATION}}. Добавь маркер в совместимый текстовый/TTS-узел или очисти поле диктора.');
+   if(videoNarration.trim())setVideoNotice('Текст диктора передаётся в workflow. Для слышимой речи сам workflow должен содержать совместимые узлы TTS/аудио.');
    setComfyBusy(true);setComfyResult(null);setComfyStatus('Проверяю GPU-сервер…');
    const controller=new AbortController();comfyAbortRef.current=controller;
    const headers=await comfyHeaders();
@@ -387,8 +389,8 @@ function App(){
   <div className="video-modes"><button type="button" className={videoMode==='text'?'chosen':''} onClick={()=>setVideoMode('text')}>Текст → видео</button><button type="button" className={videoMode==='image'?'chosen':''} onClick={()=>setVideoMode('image')}>Фото + голос → видео</button></div>
   <label className="video-label">Промпт сцены</label>
   <textarea className="video-prompt" value={videoPrompt} onChange={e=>setVideoPrompt(e.target.value)} placeholder="Опиши сцену, движение персонажей, камеру, свет и стиль…"/>
-  <label className="video-label">Текст озвучки на русском</label>
-  <textarea className="video-prompt video-script" value={videoNarration} onChange={e=>setVideoNarration(e.target.value)} placeholder="Вставь слова диктора или реплики персонажа. Например: Здравствуйте, друзья! Сегодня покажу, как ухаживать за огурцами…"/>
+  <label className="video-label">Текст диктора / реплики (для совместимого workflow)</label>
+  <textarea className="video-prompt video-script" value={videoNarration} onChange={e=>setVideoNarration(e.target.value)} placeholder="Текст передаётся только через маркер {{NARRATION}}. Чтобы в MP4 действительно был голос, workflow должен содержать узлы синтеза речи и сведения аудио с видео."/>
   <div className="video-actions">
    <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(videoPrompt);setVideoNotice('Промпт сцены скопирован.')}catch{setVideoNotice('Не удалось скопировать промпт.')}}}>Копировать промпт</button>
    <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(videoNarration);setVideoNotice('Текст озвучки скопирован.')}catch{setVideoNotice('Не удалось скопировать текст.')}}} disabled={!videoNarration.trim()}>Копировать озвучку</button>
