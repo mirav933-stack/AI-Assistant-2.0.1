@@ -22,6 +22,12 @@ function App(){
  const[messages,setMessages]=useState(()=>{try{const saved=JSON.parse(localStorage.getItem('ai-assistant-history')||'null');return Array.isArray(saved)&&saved.length?saved:[WELCOME]}catch{return[WELCOME]}});
  const[memory,setMemory]=useState(readMemory),[videoPrompt,setVideoPrompt]=useState('Красочный качественный 3D-мультфильм о деревенской жизни. Бабушка Нюра работает в уютном огороде, поливает грядки и с улыбкой смотрит в камеру. Мягкий солнечный свет, плавное движение камеры, естественная анимация, вертикальное видео 9:16. Если загружено фото персонажа, точно сохрани его внешний вид.');
  const[videoMode,setVideoMode]=useState('text'),[videoNotice,setVideoNotice]=useState(''),[videoNarration,setVideoNarration]=useState('');
+ const[comfyUrl,setComfyUrl]=useState(()=>{try{return localStorage.getItem('ai-comfy-url')||''}catch{return''}});
+ const[comfyWorkflow,setComfyWorkflow]=useState(()=>{try{return localStorage.getItem('ai-comfy-workflow')||''}catch{return''}});
+ const[comfyToken,setComfyToken]=useState(''),[comfyBusy,setComfyBusy]=useState(false),[comfyStatus,setComfyStatus]=useState('Не подключено'),[comfyResult,setComfyResult]=useState(null);
+ const[comfyImage,setComfyImage]=useState(null);
+ const comfyImageRef=useRef(null),comfyAbortRef=useRef(null);
+
  const[memoryDraft,setMemoryDraft]=useState('');
  const[voiceChat,setVoiceChat]=useState(false),[speaking,setSpeaking]=useState(false),[liveApiKey,setLiveApiKey]=useState(''),[liveConnecting,setLiveConnecting]=useState(false),[liveConnected,setLiveConnected]=useState(false);
  const[input,setInput]=useState(''),[busy,setBusy]=useState(false),[listening,setListening]=useState(false),[voice,setVoice]=useState(savedSettings.voice!==false),[status,setStatus]=useState('Готов к быстрому облачному ответу'),[attachment,setAttachment]=useState(null);
@@ -31,6 +37,8 @@ function App(){
  useEffect(()=>{try{localStorage.setItem('ai-assistant-history',JSON.stringify(messages.slice(-80)))}catch{}},[messages]);
  useEffect(()=>{try{localStorage.setItem(MEMORY_KEY,JSON.stringify(memory))}catch{setStatus('Не удалось сохранить память: возможно, хранилище браузера заполнено.')}},[memory]);
  useEffect(()=>{try{localStorage.setItem(SETTINGS_KEY,JSON.stringify({voice,voiceName,neuralVoice}))}catch{}},[voice,voiceName,neuralVoice]);
+ useEffect(()=>{try{localStorage.setItem('ai-comfy-url',comfyUrl);localStorage.setItem('ai-comfy-workflow',comfyWorkflow)}catch{}},[comfyUrl,comfyWorkflow]);
+
  useEffect(()=>{if(!('speechSynthesis'in window))return;let initialized=false;const load=()=>{const all=window.speechSynthesis.getVoices().filter(v=>v.lang?.toLowerCase().startsWith('ru'));setVoices(all);if(!initialized&&all.length){initialized=true;const preferred=all.find(v=>/male|муж|dmitri|dmitry|dmitriy|pavel|yuri|yuriy|ivan|boris|mikhail|sergey|alexander|александр|дмитри|иван|павел|сергей|михаил/i.test(v.name));const saved=all.find(v=>v.name===voiceName);setVoiceName(saved?.name||preferred?.name||all[0].name);if(!saved&&!preferred)setStatus('На устройстве не найден явно мужской русский голос. Можно выбрать доступный голос или установить мужской голос в настройках Android.')}};load();window.speechSynthesis.onvoiceschanged=load;return()=>{window.speechSynthesis.onvoiceschanged=null}},[]);
  function clearChat(){setMessages([WELCOME]);stopSpeech();setStatus('История диалога очищена. Память сохранена.');}
  function stopBargeInMonitor(){
@@ -298,6 +306,63 @@ function App(){
   try{setStatus('Проверяю реальный ответ облачного ИИ…');const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'Ответь одним словом: ПРОВЕРКА'}],memory:{}})});const data=await response.json().catch(()=>({}));add('Облачный ИИ',response.ok&&typeof data.reply==='string'&&!!data.reply.trim(),response.ok?'Ответ получен через '+(data.provider||'неизвестный провайдер')+'. Модель: '+(data.model||'название не сообщено'):'Ошибка '+response.status+': '+(data.error||'нет подробностей'))}catch(e){add('Облачный ИИ',false,e.message||'Сетевая ошибка.')}
   setDiag({running:false,checkedAt:new Date().toLocaleString('ru-RU'),items});setStatus('Диагностика завершена. Результаты показаны на экране.');
  }
+
+ function comfyBase(){const raw=comfyUrl.trim().replace(/\/$/,'');if(!raw)throw new Error('Введи HTTPS-адрес ComfyUI API.');const u=new URL(raw);if(u.protocol!=='https:'&&u.hostname!=='localhost'&&u.hostname!=='127.0.0.1')throw new Error('Для удалённого сервера нужен HTTPS.');return raw}
+ function replaceComfyTokens(value,vars){if(typeof value==='string')return Object.entries(vars).reduce((s,[k,v])=>s.split('{{'+k+'}}').join(v??''),value);if(Array.isArray(value))return value.map(v=>replaceComfyTokens(v,vars));if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,replaceComfyTokens(v,vars)]));return value}
+ async function comfyHeaders(){return comfyToken.trim()?{Authorization:'Bearer '+comfyToken.trim()}:{ }}
+ async function testComfy(){try{const base=comfyBase();setComfyStatus('Проверяю сервер…');const res=await fetch(base+'/system_stats',{headers:await comfyHeaders()});if(!res.ok)throw new Error('HTTP '+res.status);const data=await res.json();setComfyStatus('Подключено · ComfyUI отвечает'+(data.system?.comfyui_version?' · '+data.system.comfyui_version:''));}catch(e){setComfyStatus('Нет соединения: '+(e.message||'проверь адрес, HTTPS и CORS'));}}
+ async function startComfyGeneration(){
+  if(comfyBusy)return;
+  let base;
+  try{
+   base=comfyBase();
+   if(!comfyWorkflow.trim())throw new Error('Сначала вставь API workflow JSON из ComfyUI (Save API Format).');
+   let workflow=JSON.parse(comfyWorkflow);
+   if(!workflow||typeof workflow!=='object'||Array.isArray(workflow))throw new Error('Workflow должен быть JSON-объектом ComfyUI API.');
+   if(!JSON.stringify(workflow).includes('{{PROMPT}}'))throw new Error('В workflow не найден {{PROMPT}}. Добавь этот маркер в поле positive prompt.');
+   setComfyBusy(true);setComfyResult(null);setComfyStatus('Проверяю GPU-сервер…');
+   const controller=new AbortController();comfyAbortRef.current=controller;
+   const headers=await comfyHeaders();
+   const ping=await fetch(base+'/system_stats',{headers,signal:controller.signal});
+   if(!ping.ok)throw new Error('ComfyUI не отвечает: HTTP '+ping.status);
+   let imageName='';
+   if(comfyImage){
+    setComfyStatus('Загружаю исходное фото в ComfyUI…');
+    const form=new FormData();form.append('image',comfyImage);form.append('overwrite','true');
+    const uploaded=await fetch(base+'/upload/image',{method:'POST',headers,body:form,signal:controller.signal});
+    const up=await uploaded.json().catch(()=>({}));
+    if(!uploaded.ok||!up.name)throw new Error('Не удалось загрузить фото: '+(up.error||uploaded.status));
+    imageName=up.name;
+   }
+   const graph=replaceComfyTokens(workflow,{PROMPT:videoPrompt,NEGATIVE_PROMPT:'',IMAGE_FILENAME:imageName,NARRATION:videoNarration});
+   setComfyStatus('Отправляю задачу в очередь ComfyUI…');
+   const submitted=await fetch(base+'/prompt',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({prompt:graph}),signal:controller.signal});
+   const job=await submitted.json().catch(()=>({}));
+   if(!submitted.ok||!job.prompt_id)throw new Error(job.error?.message||job.error||'ComfyUI не принял workflow · HTTP '+submitted.status);
+   setComfyStatus('Задача '+job.prompt_id.slice(0,8)+' в очереди. Генерация идёт на GPU-сервере…');
+   let history=null;
+   for(let attempt=0;attempt<480;attempt++){
+    await new Promise((resolve,reject)=>{const t=setTimeout(resolve,2500);controller.signal.addEventListener('abort',()=>{clearTimeout(t);reject(new DOMException('Stopped','AbortError'))},{once:true})});
+    const poll=await fetch(base+'/history/'+encodeURIComponent(job.prompt_id),{headers,signal:controller.signal});
+    if(!poll.ok)continue;
+    const data=await poll.json();history=data[job.prompt_id]||data;
+    if(history?.outputs&&Object.keys(history.outputs).length)break;
+    if(history?.status?.status_str==='error')throw new Error('ComfyUI сообщил об ошибке генерации. Проверь очередь и консоль ComfyUI.');
+    if(attempt%8===0)setComfyStatus('Генерация выполняется… прошло '+Math.round((attempt+1)*2.5)+' сек.');
+   }
+   if(!history?.outputs)throw new Error('Задача ещё выполняется или не вернула результат. Открой очередь ComfyUI и проверь статус по ID '+job.prompt_id);
+   const media=[];
+   for(const node of Object.values(history.outputs))for(const kind of ['videos','gifs','images'])for(const file of (node?.[kind]||[])){
+    if(!file?.filename)continue;
+    const url=base+'/view?'+new URLSearchParams({filename:file.filename,subfolder:file.subfolder||'',type:file.type||'output'}).toString();
+    media.push({url,filename:file.filename,kind});
+   }
+   if(!media.length)throw new Error('Workflow завершился, но в outputs нет видео или изображений. Добавь SaveVideo или SaveImage в workflow.');
+   setComfyResult({promptId:job.prompt_id,media});setComfyStatus('Готово · '+media.length+' файл(а) получено из ComfyUI.');
+  }catch(e){setComfyStatus(e.name==='AbortError'?'Остановлено отслеживание. Задача на сервере может продолжать выполняться.':'Ошибка: '+(e.message||'неизвестная ошибка'))}
+  finally{comfyAbortRef.current=null;setComfyBusy(false)}
+ }
+ function stopComfyTracking(){comfyAbortRef.current?.abort();setComfyBusy(false);setComfyStatus('Отслеживание остановлено. Это не отменяет уже запущенную задачу на GPU.')}
  const remembered=memory.name||memory.facts.length;
  return <main className="shell"><header><div className="logo">AI</div><div><h1>AI Assistant <span>2.0.1</span></h1><p>Персональный помощник</p></div><div className="live"><i/> готов</div><button type="button" className="clear" onClick={exportChat} title="Скачать переписку">Экспорт</button><button type="button" className="clear" onClick={clearChat} title="Очистить историю диалога">Очистить чат</button></header>
  <section className="hero"><div className="orb">✦</div><div><h2>Чем займёмся сегодня?</h2><p>Облачный ИИ · без тяжёлой нагрузки на телефон.</p></div></section> 
@@ -314,6 +379,21 @@ function App(){
    <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(videoNarration);setVideoNotice('Текст озвучки скопирован.')}catch{setVideoNotice('Не удалось скопировать текст.')}}} disabled={!videoNarration.trim()}>Копировать озвучку</button>
    <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText('VIDEO PROMPT:\n'+videoPrompt+'\n\nRUSSIAN VOICEOVER:\n'+videoNarration);setVideoNotice('Пакет промпта и озвучки скопирован.')}catch{setVideoNotice('Не удалось скопировать пакет.')}}}>Копировать всё</button>
   </div>
+  <details className="comfy-panel">
+   <summary>⚙️ Подключить собственный GPU через ComfyUI · реальная генерация</summary>
+   <p>Это подключение к настоящему ComfyUI API. Модель запускается на твоём GPU или арендованном GPU-сервере; Vercel не выполняет генерацию видео.</p>
+   <label className="video-label">HTTPS-адрес ComfyUI API</label>
+   <input className="comfy-input" value={comfyUrl} onChange={e=>setComfyUrl(e.target.value)} placeholder="https://твой-gpu-сервер:8188"/>
+   <div className="comfy-actions"><button type="button" onClick={testComfy}>Проверить подключение</button><input type="password" autoComplete="off" value={comfyToken} onChange={e=>setComfyToken(e.target.value)} placeholder="Bearer token (если требуется)"/></div>
+   <label className="video-label">ComfyUI API workflow JSON</label>
+   <textarea className="video-prompt comfy-workflow" value={comfyWorkflow} onChange={e=>setComfyWorkflow(e.target.value)} placeholder={'Вставь JSON из ComfyUI → Save (API Format). В positive prompt добавь {{PROMPT}}; для LoadImage используй {{IMAGE_FILENAME}}; при необходимости добавь {{NEGATIVE_PROMPT}}.'}/>
+   <div className="comfy-actions"><button type="button" onClick={()=>comfyImageRef.current?.click()}>Выбрать фото (необязательно)</button><input ref={comfyImageRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setComfyImage(e.target.files?.[0]||null)}/></div>
+   {comfyImage&&<small>Фото: {comfyImage.name}</small>}
+   <div className="comfy-actions"><button type="button" className="video-open" onClick={startComfyGeneration} disabled={comfyBusy}>{comfyBusy?'Генерирую…':'🚀 Создать видео на GPU'}</button>{comfyBusy&&<button type="button" onClick={stopComfyTracking}>Остановить отслеживание</button>}</div>
+   <small className="comfy-status">{comfyStatus}</small>
+   {comfyResult&&<div className="comfy-results">{comfyResult.media.map((item,i)=><div key={i}>{item.kind==='videos'||/\.(mp4|webm|mov)$/i.test(item.filename)?<video controls playsInline src={item.url}/>:<img src={item.url} alt="Результат ComfyUI"/>}<a href={item.url} target="_blank" rel="noreferrer">Открыть {item.filename}</a></div>)}</div>}
+   <small>Подготовка: установи ComfyUI с Wan 2.2 или LTX Video на GPU-машине; включи API и CORS для домена этого приложения (например, --enable-cors-header https://aiassistant201.vercel.app). Экспортируй workflow через Save (API Format). Замени текст позитивного промпта маркером {{PROMPT}}, поле negative prompt — {{NEGATIVE_PROMPT}}, а имя файла в LoadImage — {{IMAGE_FILENAME}}. Для S2V добавь в граф загрузчик аудио и укажи имя аудиофайла вручную через сам ComfyUI. API-токен не сохраняется. Не публикуй открытый GPU endpoint без защиты.</small>
+  </details>
   <div className="video-provider-list">
    <div className="video-provider"><b>1. MiniMax H3 · видео со встроенным звуком</b><p>Текст/фото → ролик с синхронным звуком. Бесплатная публичная GPU-демонстрация, очередь может быть занята.</p><a className="video-open" href="https://wan2.video/minimax-h3" target="_blank" rel="noreferrer">Открыть H3 · видео + звук ↗</a></div>
    <div className="video-provider"><b>2. Wan 2.2 S2V · оживить фото под голос</b><p>Загрузи портрет и готовую аудиодорожку MP3/WAV/M4A. Доступно 480p и 720p; длина ролика зависит от аудио.</p><a className="video-open" href="https://wan2.video/wan2.2-s2v" target="_blank" rel="noreferrer">Открыть S2V · фото + аудио · 720p ↗</a></div>
