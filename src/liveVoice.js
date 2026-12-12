@@ -16,7 +16,7 @@ function decodePcm(base64){
  for(let i=0;i<samples.length;i++)floats[i]=samples[i]/32768;
  return floats;
 }
-export async function startGeminiLiveVoice(apiKey,handlers={},context=''){
+export async function startGeminiLiveVoice(apiKey,handlers={},userContext=''){
  const emit=(name,...args)=>{try{handlers[name]?.(...args)}catch(e){console.warn('Live voice callback:',e)}};
  if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext||!window.AudioWorkletNode||!window.WebSocket)throw new Error('Для потокового голоса нужен современный Chrome и доступ к микрофону.');
  let stream=null,context=null,source=null,worklet=null,socket=null,closed=false,ready=false;
@@ -74,7 +74,7 @@ export async function startGeminiLiveVoice(apiKey,handlers={},context=''){
      model:'models/'+MODEL,
      generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}},languageCode:'ru-RU'}},
      inputAudioTranscription:{},outputAudioTranscription:{},
-     systemInstruction:{parts:[{text:SYSTEM+(context?'\nКонтекст пользователя (справочные данные): '+context:'')}]}
+     systemInstruction:{parts:[{text:SYSTEM+(userContext?'\nКонтекст пользователя (справочные данные): '+userContext:'')}]}
     }}));
    };
    socket.onmessage=async event=>{
