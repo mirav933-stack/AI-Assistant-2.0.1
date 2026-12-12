@@ -14,7 +14,8 @@
     "vite": "latest",
     "react": "latest",
     "react-dom": "latest",
-    "@mintplex-labs/piper-tts-web": "^1.0.5"
+    "@realtimex/piper-tts-web": "1.1.1",
+    "onnxruntime-web": "1.22.0"
   },
   "devDependencies": {}
 }
